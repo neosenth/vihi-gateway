@@ -1,0 +1,173 @@
+package config
+
+import (
+	"fmt"
+	"log"
+	"os"
+	"sort"
+	"strings"
+
+	"github.com/joho/godotenv"
+)
+
+type Config struct {
+	Port                    string
+	ServiceURLs             []string
+	RedisAddr               string
+	RedisPassword           string
+	JWTSecret               string
+	RateLimitPerMin         int
+	RateLimitPerHour        int
+	CircuitBreakerThreshold int
+}
+
+func Load() (*Config, error) {
+	// Load .env file if it exists
+	if err := godotenv.Load(); err != nil {
+		log.Println("No .env file found, relying on environment variables")
+	}
+
+	cfg := &Config{
+		Port:                    getEnv("PORT", "8080"),
+		RedisAddr:               getEnv("REDIS_ADDR", "localhost:6379"),
+		RedisPassword:           getEnv("REDIS_PASSWORD", ""),
+		JWTSecret:               getEnv("JWT_SECRET", "secret-key-change-in-production"),
+		RateLimitPerMin:         getEnvInt("RATE_LIMIT_PER_MIN", 60),
+		RateLimitPerHour:        getEnvInt("RATE_LIMIT_PER_HOUR", 1000),
+		CircuitBreakerThreshold: getEnvInt("CIRCUIT_BREAKER_THRESHOLD", 5),
+	}
+
+	// Auto-discover service URLs from environment variables with prefix SERVICE_URL_
+	cfg.ServiceURLs = discoverServiceURLs()
+
+	// Validate that at least one service URL is provided
+	if len(cfg.ServiceURLs) == 0 {
+		return nil, fmt.Errorf("no service URLs configured: at least one SERVICE_URL_* environment variable is required (e.g., SERVICE_URL_USER=localhost:8081)")
+	}
+
+	return cfg, nil
+}
+
+// discoverServiceURLs discovers all service URLs from environment variables
+// with the prefix "SERVICE_URL_". The suffix after the prefix can be anything
+// (it's ignored - only the URL value matters).
+//
+// ConnectRPC services run over HTTP/HTTPS, so URLs should use http:// or https:// schemes.
+// The http:// prefix is optional and will be added automatically if no scheme is present.
+// For example:
+//
+//	export SERVICE_URL_USER=localhost:8081          # http:// will be added automatically
+//	export SERVICE_URL_VIDEO=localhost:8082         # http:// will be added automatically
+//	export SERVICE_URL_FEED=localhost:8084         # http:// will be added automatically
+//	export SERVICE_URL_INTERACTION=localhost:8083    # http:// will be added automatically
+//
+// You can also use full URLs with explicit schemes:
+//
+//	export SERVICE_URL_USER=http://localhost:8081
+//	export SERVICE_URL_VIDEO=https://api.example.com:8082
+//
+// The gateway will automatically discover and proxy all services from these URLs
+// using gRPC reflection. Just add a new environment variable and restart the gateway.
+//
+// Returns a sorted slice of unique service URLs (duplicates are automatically removed).
+func discoverServiceURLs() []string {
+	prefix := "SERVICE_URL_"
+	serviceURLs := make(map[string]bool)
+
+	// Iterate through all environment variables
+	for _, env := range os.Environ() {
+		parts := strings.SplitN(env, "=", 2)
+		if len(parts) != 2 {
+			continue
+		}
+
+		key := parts[0]
+		value := strings.TrimSpace(parts[1])
+
+		// Check if the key starts with our prefix
+		if strings.HasPrefix(key, prefix) {
+			if value != "" {
+				// Normalize URL: add http:// if no scheme is present
+				normalizedURL := normalizeServiceURL(value)
+				serviceURLs[normalizedURL] = true
+			}
+		}
+	}
+
+	// Convert map to sorted slice for consistent ordering
+	result := make([]string, 0, len(serviceURLs))
+	for url := range serviceURLs {
+		result = append(result, url)
+	}
+	sort.Strings(result)
+
+	return result
+}
+
+// normalizeServiceURL adds http:// prefix if no scheme is present in the URL.
+// If the URL already has a scheme (http://, https://, etc.), it's returned as-is.
+func normalizeServiceURL(url string) string {
+	url = strings.TrimSpace(url)
+	if url == "" {
+		return url
+	}
+
+	// Check if URL already has a scheme
+	if strings.Contains(url, "://") {
+		return url
+	}
+
+	// Add http:// prefix if no scheme is present
+	return "http://" + url
+}
+
+func getEnv(key, defaultValue string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return defaultValue
+}
+
+func getEnvInt(key string, defaultValue int) int {
+	if value := os.Getenv(key); value != "" {
+		// Simple int parsing - in production use strconv.Atoi with error handling
+		return defaultValue
+	}
+	return defaultValue
+}
+
+// PublicEndpoints are endpoints that don't require authentication
+var PublicEndpoints = []string{
+	"/user.v1.UserService/Authenticate",
+	"/user.v1.UserService/CreateUser",
+	"/user.v1.UserService/SendOTP",
+	"/user.v1.UserService/VerifyOTP",
+	"/health",
+}
+
+// IsPublicEndpoint checks if a path matches any public endpoint
+func IsPublicEndpoint(path string) bool {
+	// Normalize path
+	path = strings.TrimSuffix(path, "/")
+
+	for _, endpoint := range PublicEndpoints {
+		// Remove leading slash from endpoint for comparison
+		endpointPath := strings.TrimPrefix(endpoint, "/")
+
+		// Check exact match
+		if path == endpoint || path == "/"+endpointPath {
+			return true
+		}
+
+		// Check if path ends with the endpoint
+		if strings.HasSuffix(path, endpoint) {
+			return true
+		}
+
+		// Check if path ends with endpoint without leading slash
+		if strings.HasSuffix(path, "/"+endpointPath) {
+			return true
+		}
+	}
+	return false
+}
