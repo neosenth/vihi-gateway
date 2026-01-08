@@ -16,6 +16,7 @@ import (
 const (
 	HeaderUserID        = "X-User-ID"
 	HeaderUserUsername  = "X-User-Username"
+	HeaderUserRole      = "X-User-Role"
 	HeaderAuthenticated = "X-Authenticated"
 )
 
@@ -77,6 +78,7 @@ func (m *AuthMiddleware) Authenticate(next http.Handler) http.Handler {
 		// Add user info to context (for gateway's internal use)
 		ctx = context.WithValue(ctx, "user_id", result.UserID)
 		ctx = context.WithValue(ctx, "username", result.Username)
+		ctx = context.WithValue(ctx, "role", result.Role)
 		r = r.WithContext(ctx)
 
 		// Add authentication headers for downstream services
@@ -84,6 +86,7 @@ func (m *AuthMiddleware) Authenticate(next http.Handler) http.Handler {
 		// they can only be set by the gateway after token validation
 		r.Header.Set(HeaderUserID, result.UserID)
 		r.Header.Set(HeaderUserUsername, result.Username)
+		r.Header.Set(HeaderUserRole, result.Role)
 		r.Header.Set(HeaderAuthenticated, "true")
 
 		next.ServeHTTP(w, r)

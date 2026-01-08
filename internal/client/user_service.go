@@ -40,6 +40,7 @@ type ValidateTokenResult struct {
 	Valid     bool
 	UserID    string
 	Username  string
+	Role      string
 	ExpiresAt int64
 }
 
@@ -85,6 +86,7 @@ func (c *UserServiceClient) ValidateToken(ctx context.Context, token string) (*V
 		Valid     bool   `json:"valid"`
 		UserId    string `json:"userId"`
 		Username  string `json:"username"`
+		Role      string `json:"role"`
 		ExpiresAt string `json:"expiresAt"`
 	}
 
@@ -98,10 +100,17 @@ func (c *UserServiceClient) ValidateToken(ctx context.Context, token string) (*V
 		expiresAt, _ = strconv.ParseInt(connectResp.ExpiresAt, 10, 64)
 	}
 
+	// Default to "user" role if not set (backwards compatibility)
+	role := connectResp.Role
+	if role == "" {
+		role = "user"
+	}
+
 	return &ValidateTokenResult{
 		Valid:     connectResp.Valid,
 		UserID:    connectResp.UserId,
 		Username:  connectResp.Username,
+		Role:      role,
 		ExpiresAt: expiresAt,
 	}, nil
 }
