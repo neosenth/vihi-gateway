@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"context"
+	"log"
 	"net/http"
 	"strings"
 
@@ -61,10 +62,17 @@ func (m *AuthMiddleware) Authenticate(next http.Handler) http.Handler {
 		// Validate token via User Service
 		ctx := r.Context()
 		result, err := m.userServiceClient.ValidateToken(ctx, token)
-		if err != nil || !result.Valid {
+		if err != nil {
+			log.Printf("Auth: ValidateToken error: %v", err)
 			http.Error(w, "invalid or expired token", http.StatusUnauthorized)
 			return
 		}
+		if !result.Valid {
+			log.Printf("Auth: Token not valid for user %s", result.UserID)
+			http.Error(w, "invalid or expired token", http.StatusUnauthorized)
+			return
+		}
+		log.Printf("Auth: Token valid for user %s (%s)", result.UserID, result.Username)
 
 		// Add user info to context (for gateway's internal use)
 		ctx = context.WithValue(ctx, "user_id", result.UserID)
