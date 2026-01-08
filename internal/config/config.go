@@ -13,6 +13,8 @@ import (
 type Config struct {
 	Port                    string
 	ServiceURLs             []string
+	PublicEndpoints         map[string]bool
+	EnableReflection        bool
 	RedisAddr               string
 	RedisPassword           string
 	JWTSecret               string
@@ -29,6 +31,7 @@ func Load() (*Config, error) {
 
 	cfg := &Config{
 		Port:                    getEnv("PORT", "8080"),
+		EnableReflection:        getEnvBool("ENABLE_REFLECTION", true),
 		RedisAddr:               getEnv("REDIS_ADDR", "localhost:6379"),
 		RedisPassword:           getEnv("REDIS_PASSWORD", ""),
 		JWTSecret:               getEnv("JWT_SECRET", "secret-key-change-in-production"),
@@ -44,6 +47,10 @@ func Load() (*Config, error) {
 	if len(cfg.ServiceURLs) == 0 {
 		return nil, fmt.Errorf("no service URLs configured: at least one SERVICE_URL_* environment variable is required (e.g., SERVICE_URL_USER=localhost:8081)")
 	}
+
+	// Auto-discover public endpoints from environment variables with prefix PUBLIC_ENDPOINT_
+	// Falls back to default list if none configured
+	cfg.PublicEndpoints = discoverPublicEndpoints()
 
 	return cfg, nil
 }
@@ -136,38 +143,113 @@ func getEnvInt(key string, defaultValue int) int {
 	return defaultValue
 }
 
-// PublicEndpoints are endpoints that don't require authentication
-var PublicEndpoints = []string{
-	"/user.v1.UserService/Authenticate",
-	"/user.v1.UserService/CreateUser",
-	"/user.v1.UserService/SendOTP",
-	"/user.v1.UserService/VerifyOTP",
-	"/health",
+func getEnvBool(key string, defaultValue bool) bool {
+	value := os.Getenv(key)
+	if value == "" {
+		return defaultValue
+	}
+	return strings.ToLower(value) == "true" || value == "1"
 }
 
-// IsPublicEndpoint checks if a path matches any public endpoint
-func IsPublicEndpoint(path string) bool {
-	// Normalize path
+// defaultPublicEndpoints are the default endpoints that don't require authentication
+// These are used if no PUBLIC_ENDPOINT_* environment variables are set
+var defaultPublicEndpoints = []string{
+	// Health check
+	"/health",
+
+	// gRPC/Connect Reflection (for service discovery tools)
+	"/grpc.reflection.v1.ServerReflection/ServerReflectionInfo",
+	"/grpc.reflection.v1alpha.ServerReflection/ServerReflectionInfo",
+
+	// User registration & login
+	"/user.v1.UserService/CreateUser",
+	"/user.v1.UserService/Authenticate",
+
+	// Token validation (internal use by gateway)
+	"/user.v1.UserService/ValidateToken",
+
+	// Phone OTP login
+	"/user.v1.UserService/SendPhoneLoginOTP",
+	"/user.v1.UserService/VerifyPhoneLoginOTP",
+
+	// Google OAuth
+	"/user.v1.UserService/GoogleAuth",
+	"/user.v1.UserService/GetGoogleAuthURL",
+	"/user.v1.UserService/GoogleAuthCallback",
+}
+
+// discoverPublicEndpoints discovers all public endpoints from environment variables
+// with the prefix "PUBLIC_ENDPOINT_". If no environment variables are set, it falls
+// back to the default list.
+//
+// For example:
+//
+//	export PUBLIC_ENDPOINT_1=/user.v1.UserService/CreateUser
+//	export PUBLIC_ENDPOINT_2=/user.v1.UserService/Authenticate
+//	export PUBLIC_ENDPOINT_HEALTH=/health
+//
+// The suffix after the prefix can be anything (it's ignored - only the endpoint value matters).
+// Returns a map for O(1) lookups.
+func discoverPublicEndpoints() map[string]bool {
+	prefix := "PUBLIC_ENDPOINT_"
+	endpoints := make(map[string]bool)
+
+	// Iterate through all environment variables
+	for _, env := range os.Environ() {
+		parts := strings.SplitN(env, "=", 2)
+		if len(parts) != 2 {
+			continue
+		}
+
+		key := parts[0]
+		value := strings.TrimSpace(parts[1])
+
+		// Check if the key starts with our prefix
+		if strings.HasPrefix(key, prefix) {
+			if value != "" {
+				// Normalize: ensure leading slash
+				if !strings.HasPrefix(value, "/") {
+					value = "/" + value
+				}
+				endpoints[value] = true
+			}
+		}
+	}
+
+	// If no endpoints found in env, use defaults
+	if len(endpoints) == 0 {
+		for _, ep := range defaultPublicEndpoints {
+			endpoints[ep] = true
+		}
+	}
+
+	return endpoints
+}
+
+// IsPublicEndpoint checks if a path matches any public endpoint in the config
+func (c *Config) IsPublicEndpoint(path string) bool {
+	// Normalize path - remove trailing slash
 	path = strings.TrimSuffix(path, "/")
 
-	for _, endpoint := range PublicEndpoints {
-		// Remove leading slash from endpoint for comparison
-		endpointPath := strings.TrimPrefix(endpoint, "/")
+	// Direct lookup (O(1))
+	if c.PublicEndpoints[path] {
+		return true
+	}
 
-		// Check exact match
-		if path == endpoint || path == "/"+endpointPath {
-			return true
-		}
-
-		// Check if path ends with the endpoint
-		if strings.HasSuffix(path, endpoint) {
-			return true
-		}
-
-		// Check if path ends with endpoint without leading slash
-		if strings.HasSuffix(path, "/"+endpointPath) {
+	// Check with leading slash if not present
+	if !strings.HasPrefix(path, "/") {
+		if c.PublicEndpoints["/"+path] {
 			return true
 		}
 	}
+
+	// Check if path ends with any public endpoint (for proxied paths)
+	for endpoint := range c.PublicEndpoints {
+		endpointPath := strings.TrimPrefix(endpoint, "/")
+		if strings.HasSuffix(path, "/"+endpointPath) || strings.HasSuffix(path, endpoint) {
+			return true
+		}
+	}
+
 	return false
 }

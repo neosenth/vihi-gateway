@@ -15,21 +15,21 @@ const (
 )
 
 type CircuitBreaker struct {
-	mu                sync.RWMutex
-	state             CircuitState
-	failureCount      int
-	successCount      int
-	lastFailureTime   time.Time
-	threshold         int
-	timeout           time.Duration
-	halfOpenMaxCalls  int
+	mu               sync.RWMutex
+	state            CircuitState
+	failureCount     int
+	successCount     int
+	lastFailureTime  time.Time
+	threshold        int
+	timeout          time.Duration
+	halfOpenMaxCalls int
 }
 
 type CircuitBreakerMiddleware struct {
-	breakers map[string]*CircuitBreaker
-	mu       sync.RWMutex
+	breakers  map[string]*CircuitBreaker
+	mu        sync.RWMutex
 	threshold int
-	timeout    time.Duration
+	timeout   time.Duration
 }
 
 func NewCircuitBreakerMiddleware(threshold int, timeout time.Duration) *CircuitBreakerMiddleware {
@@ -133,3 +133,9 @@ func (r *responseRecorder) WriteHeader(code int) {
 	r.ResponseWriter.WriteHeader(code)
 }
 
+// Flush implements http.Flusher for HTTP/2 streaming support
+func (r *responseRecorder) Flush() {
+	if flusher, ok := r.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
+	}
+}

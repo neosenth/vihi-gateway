@@ -11,15 +11,24 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
+// Headers to pass to downstream services after authentication
+const (
+	HeaderUserID        = "X-User-ID"
+	HeaderUserUsername  = "X-User-Username"
+	HeaderAuthenticated = "X-Authenticated"
+)
+
 type AuthMiddleware struct {
 	userServiceClient *client.UserServiceClient
 	jwtSecret         []byte
+	cfg               *config.Config
 }
 
-func NewAuthMiddleware(userServiceClient *client.UserServiceClient, jwtSecret string) *AuthMiddleware {
+func NewAuthMiddleware(userServiceClient *client.UserServiceClient, jwtSecret string, cfg *config.Config) *AuthMiddleware {
 	return &AuthMiddleware{
 		userServiceClient: userServiceClient,
 		jwtSecret:         []byte(jwtSecret),
+		cfg:               cfg,
 	}
 }
 
@@ -29,7 +38,7 @@ func (m *AuthMiddleware) Authenticate(next http.Handler) http.Handler {
 		path := r.URL.Path
 
 		// Check if path matches any public endpoint
-		if config.IsPublicEndpoint(path) {
+		if m.cfg.IsPublicEndpoint(path) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -51,15 +60,23 @@ func (m *AuthMiddleware) Authenticate(next http.Handler) http.Handler {
 
 		// Validate token via User Service
 		ctx := r.Context()
-		valid, userID, err := m.userServiceClient.ValidateToken(ctx, token)
-		if err != nil || !valid {
+		result, err := m.userServiceClient.ValidateToken(ctx, token)
+		if err != nil || !result.Valid {
 			http.Error(w, "invalid or expired token", http.StatusUnauthorized)
 			return
 		}
 
-		// Add user ID to context
-		ctx = context.WithValue(ctx, "user_id", userID)
+		// Add user info to context (for gateway's internal use)
+		ctx = context.WithValue(ctx, "user_id", result.UserID)
+		ctx = context.WithValue(ctx, "username", result.Username)
 		r = r.WithContext(ctx)
+
+		// Add authentication headers for downstream services
+		// These headers are trusted by downstream services since
+		// they can only be set by the gateway after token validation
+		r.Header.Set(HeaderUserID, result.UserID)
+		r.Header.Set(HeaderUserUsername, result.Username)
+		r.Header.Set(HeaderAuthenticated, "true")
 
 		next.ServeHTTP(w, r)
 	})
