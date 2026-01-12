@@ -1,0 +1,47 @@
+# Git
+.git
+.gitignore
+
+# IDE
+.idea
+.vscode
+*.swp
+*.swo
+
+# Build artifacts
+bin/
+server
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test binary
+*.test
+
+# Go workspace files
+go.work
+go.work.sum
+
+# Environment files (don't include secrets in image)
+.env
+.env.*
+!.env.example
+env.example
+
+# Documentation
+*.md
+docs/
+
+# CI/CD
+.gitea/
+.github/
+
+# Local dev files
+tmp/
+*.log
+
+# Proto files (already compiled)
+proto/
+
