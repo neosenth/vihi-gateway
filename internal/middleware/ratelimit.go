@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -10,13 +11,15 @@ import (
 
 type RateLimitMiddleware struct {
 	redisClient *redis.Client
+	keyPrefix   string
 	perMin      int
 	perHour     int
 }
 
-func NewRateLimitMiddleware(redisClient *redis.Client, perMin, perHour int) *RateLimitMiddleware {
+func NewRateLimitMiddleware(redisClient *redis.Client, keyPrefix string, perMin, perHour int) *RateLimitMiddleware {
 	return &RateLimitMiddleware{
 		redisClient: redisClient,
+		keyPrefix:   keyPrefix,
 		perMin:      perMin,
 		perHour:     perHour,
 	}
@@ -30,7 +33,7 @@ func (m *RateLimitMiddleware) RateLimit(next http.Handler) http.Handler {
 		identifier := m.getIdentifier(r)
 
 		// Check per-minute limit
-		minKey := "ratelimit:min:" + identifier
+		minKey := fmt.Sprintf("ratelimit:%s:min:%s", m.keyPrefix, identifier)
 		minCount, err := m.redisClient.Incr(ctx, minKey).Result()
 		if err == nil {
 			if minCount == 1 {
@@ -43,7 +46,7 @@ func (m *RateLimitMiddleware) RateLimit(next http.Handler) http.Handler {
 		}
 
 		// Check per-hour limit
-		hourKey := "ratelimit:hour:" + identifier
+		hourKey := fmt.Sprintf("ratelimit:%s:hour:%s", m.keyPrefix, identifier)
 		hourCount, err := m.redisClient.Incr(ctx, hourKey).Result()
 		if err == nil {
 			if hourCount == 1 {
@@ -78,4 +81,3 @@ func (m *RateLimitMiddleware) getIdentifier(r *http.Request) string {
 	}
 	return "ip:" + ip
 }
-

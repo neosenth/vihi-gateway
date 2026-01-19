@@ -28,17 +28,37 @@ func main() {
 	}
 
 	// Initialize Redis client for rate limiting
-	redisClient := redis.NewClient(&redis.Options{
-		Addr:     cfg.RedisAddr,
-		Password: cfg.RedisPassword,
-		DB:       0,
-	})
+	var redisClient *redis.Client
+	ctx := context.Background()
+
+	if cfg.RedisMode == "sentinel" {
+		// Sentinel mode
+		if len(cfg.RedisSentinelAddrs) == 0 {
+			log.Fatalf("REDIS_SENTINEL_ADDRS is required when REDIS_MODE=sentinel")
+		}
+		redisClient = redis.NewFailoverClient(&redis.FailoverOptions{
+			MasterName:    cfg.RedisMasterName,
+			SentinelAddrs: cfg.RedisSentinelAddrs,
+			Password:      cfg.RedisPassword,
+			DB:            0,
+		})
+		log.Printf("Initialized Redis client in sentinel mode (master: %s, sentinels: %v)", cfg.RedisMasterName, cfg.RedisSentinelAddrs)
+	} else {
+		// Standalone mode
+		redisClient = redis.NewClient(&redis.Options{
+			Addr:     cfg.RedisAddr,
+			Password: cfg.RedisPassword,
+			DB:       0,
+		})
+		log.Printf("Initialized Redis client in standalone mode (addr: %s)", cfg.RedisAddr)
+	}
 	defer redisClient.Close()
 
 	// Test Redis connection
-	ctx := context.Background()
 	if err := redisClient.Ping(ctx).Err(); err != nil {
 		log.Printf("Warning: Failed to connect to Redis: %v. Rate limiting will not work.", err)
+	} else {
+		log.Println("Successfully connected to Redis")
 	}
 
 	// Initialize User Service client for authentication (use first service URL)
@@ -60,7 +80,7 @@ func main() {
 
 	// Initialize middlewares
 	authMiddleware := middleware.NewAuthMiddleware(userServiceClient, cfg.JWTSecret, cfg)
-	rateLimitMiddleware := middleware.NewRateLimitMiddleware(redisClient, cfg.RateLimitPerMin, cfg.RateLimitPerHour)
+	rateLimitMiddleware := middleware.NewRateLimitMiddleware(redisClient, cfg.RedisKeyPrefix, cfg.RateLimitPerMin, cfg.RateLimitPerHour)
 	circuitBreakerMiddleware := middleware.NewCircuitBreakerMiddleware(cfg.CircuitBreakerThreshold, 30*time.Second)
 
 	// Setup HTTP mux

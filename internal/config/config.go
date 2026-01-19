@@ -16,8 +16,12 @@ type Config struct {
 	ServiceURLs             []string
 	PublicEndpoints         map[string]bool
 	EnableReflection        bool
+	RedisMode               string
 	RedisAddr               string
+	RedisSentinelAddrs      []string
+	RedisMasterName         string
 	RedisPassword           string
+	RedisKeyPrefix          string
 	JWTSecret               string
 	RateLimitPerMin         int
 	RateLimitPerHour        int
@@ -30,11 +34,26 @@ func Load() (*Config, error) {
 		log.Println("No .env file found, relying on environment variables")
 	}
 
+	// Redis Configuration
+	redisMode := getEnv("REDIS_MODE", "standalone")
+	sentinelAddrs := strings.Split(getEnv("REDIS_SENTINEL_ADDRS", ""), ",")
+	// Filter out empty strings from sentinel addresses
+	filteredSentinelAddrs := make([]string, 0)
+	for _, addr := range sentinelAddrs {
+		if addr != "" {
+			filteredSentinelAddrs = append(filteredSentinelAddrs, addr)
+		}
+	}
+
 	cfg := &Config{
 		Port:                    getEnv("PORT", "8080"),
 		EnableReflection:        getEnvBool("ENABLE_REFLECTION", true),
+		RedisMode:               redisMode,
 		RedisAddr:               getEnv("REDIS_ADDR", "localhost:6379"),
+		RedisSentinelAddrs:      filteredSentinelAddrs,
+		RedisMasterName:         getEnv("REDIS_MASTER_NAME", "mymaster"),
 		RedisPassword:           getEnv("REDIS_PASSWORD", ""),
+		RedisKeyPrefix:          getEnv("REDIS_KEY_PREFIX", "gateway"),
 		JWTSecret:               getEnv("JWT_SECRET", "secret-key-change-in-production"),
 		RateLimitPerMin:         getEnvInt("RATE_LIMIT_PER_MIN", 60),
 		RateLimitPerHour:        getEnvInt("RATE_LIMIT_PER_HOUR", 1000),
