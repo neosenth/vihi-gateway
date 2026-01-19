@@ -21,6 +21,7 @@ type Config struct {
 	RedisSentinelAddrs      []string
 	RedisMasterName         string
 	RedisPassword           string
+	RedisSentinelPassword   string
 	RedisKeyPrefix          string
 	JWTSecret               string
 	RateLimitPerMin         int
@@ -53,6 +54,7 @@ func Load() (*Config, error) {
 		RedisSentinelAddrs:      filteredSentinelAddrs,
 		RedisMasterName:         getEnv("REDIS_MASTER_NAME", "mymaster"),
 		RedisPassword:           getEnv("REDIS_PASSWORD", ""),
+		RedisSentinelPassword:   getEnv("REDIS_SENTINEL_PASSWORD", ""),
 		RedisKeyPrefix:          getEnv("REDIS_KEY_PREFIX", "gateway"),
 		JWTSecret:               getEnv("JWT_SECRET", "secret-key-change-in-production"),
 		RateLimitPerMin:         getEnvInt("RATE_LIMIT_PER_MIN", 60),

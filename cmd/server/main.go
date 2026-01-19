@@ -36,12 +36,17 @@ func main() {
 		if len(cfg.RedisSentinelAddrs) == 0 {
 			log.Fatalf("REDIS_SENTINEL_ADDRS is required when REDIS_MODE=sentinel")
 		}
-		redisClient = redis.NewFailoverClient(&redis.FailoverOptions{
+		failoverOpts := &redis.FailoverOptions{
 			MasterName:    cfg.RedisMasterName,
 			SentinelAddrs: cfg.RedisSentinelAddrs,
 			Password:      cfg.RedisPassword,
 			DB:            0,
-		})
+		}
+		// Set Sentinel password if provided (for authenticated Sentinel nodes)
+		if cfg.RedisSentinelPassword != "" {
+			failoverOpts.SentinelPassword = cfg.RedisSentinelPassword
+		}
+		redisClient = redis.NewFailoverClient(failoverOpts)
 		log.Printf("Initialized Redis client in sentinel mode (master: %s, sentinels: %v)", cfg.RedisMasterName, cfg.RedisSentinelAddrs)
 	} else {
 		// Standalone mode
