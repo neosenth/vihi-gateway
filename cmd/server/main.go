@@ -51,10 +51,10 @@ func main() {
 	} else {
 		// Standalone mode
 		redisClient = redis.NewClient(&redis.Options{
-			Addr:     cfg.RedisAddr,
-			Password: cfg.RedisPassword,
-			DB:       0,
-		})
+		Addr:     cfg.RedisAddr,
+		Password: cfg.RedisPassword,
+		DB:       0,
+	})
 		log.Printf("Initialized Redis client in standalone mode (addr: %s)", cfg.RedisAddr)
 	}
 	defer redisClient.Close()
