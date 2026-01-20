@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/joho/godotenv"
 )
@@ -27,6 +28,7 @@ type Config struct {
 	RateLimitPerMin         int
 	RateLimitPerHour        int
 	CircuitBreakerThreshold int
+	ServiceWaitTimeout      time.Duration
 }
 
 func Load() (*Config, error) {
@@ -60,6 +62,7 @@ func Load() (*Config, error) {
 		RateLimitPerMin:         getEnvInt("RATE_LIMIT_PER_MIN", 60),
 		RateLimitPerHour:        getEnvInt("RATE_LIMIT_PER_HOUR", 1000),
 		CircuitBreakerThreshold: getEnvInt("CIRCUIT_BREAKER_THRESHOLD", 5),
+		ServiceWaitTimeout:      getEnvDuration("SERVICE_WAIT_TIMEOUT", 10*time.Minute),
 	}
 
 	// Auto-discover service URLs from environment variables with prefix SERVICE_URL_
@@ -172,6 +175,21 @@ func getEnvBool(key string, defaultValue bool) bool {
 		return defaultValue
 	}
 	return strings.ToLower(value) == "true" || value == "1"
+}
+
+// getEnvDuration parses a duration from an environment variable.
+// If the variable is empty or invalid, it returns the default value.
+func getEnvDuration(key string, defaultValue time.Duration) time.Duration {
+	value := os.Getenv(key)
+	if value == "" {
+		return defaultValue
+	}
+	duration, err := time.ParseDuration(value)
+	if err != nil {
+		log.Printf("Warning: invalid duration for %s: %s, using default %s", key, value, defaultValue)
+		return defaultValue
+	}
+	return duration
 }
 
 // defaultPublicEndpoints are the default endpoints that don't require authentication

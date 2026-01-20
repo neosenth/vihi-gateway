@@ -17,6 +17,7 @@ import (
 	"vihi-gateway/internal/client"
 	"vihi-gateway/internal/config"
 	"vihi-gateway/internal/gateway"
+	"vihi-gateway/internal/health"
 	"vihi-gateway/internal/middleware"
 )
 
@@ -51,10 +52,10 @@ func main() {
 	} else {
 		// Standalone mode
 		redisClient = redis.NewClient(&redis.Options{
-		Addr:     cfg.RedisAddr,
-		Password: cfg.RedisPassword,
-		DB:       0,
-	})
+			Addr:     cfg.RedisAddr,
+			Password: cfg.RedisPassword,
+			DB:       0,
+		})
 		log.Printf("Initialized Redis client in standalone mode (addr: %s)", cfg.RedisAddr)
 	}
 	defer redisClient.Close()
@@ -71,6 +72,13 @@ func main() {
 	// In a production setup, you might want to configure this explicitly
 	authServiceURL := cfg.ServiceURLs[0]
 	userServiceClient := client.NewUserServiceClient(authServiceURL)
+
+	// Wait for dependent services to be ready
+	// This prevents the gateway from starting before its backends are available,
+	// which is critical for the "wait on boot" requirement.
+	if err := health.WaitForServices(cfg.ServiceURLs, cfg.ServiceWaitTimeout); err != nil {
+		log.Fatalf("Failed to wait for services: %v", err)
+	}
 
 	// Initialize Vanguard gateway with dynamic service discovery from all configured services
 	log.Printf("Initializing Vanguard gateway with service discovery from %d backend(s)...", len(cfg.ServiceURLs))
