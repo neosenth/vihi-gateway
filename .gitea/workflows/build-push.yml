@@ -40,6 +40,10 @@ jobs:
           echo "image_tag=${{ steps.conf.outputs.branch }}-${{ steps.conf.outputs.sha_short }}" >> $GITHUB_OUTPUT
           echo "full_image=${{ env.DOCKER_IMAGE }}:${{ steps.conf.outputs.branch }}-${{ steps.conf.outputs.sha_short }}" >> $GITHUB_OUTPUT
 
+      - name: Create .netrc for private repos
+        run: |
+          echo "machine git.xsenth.com login ${{ secrets.REPO_USER }} password ${{ secrets.REPO_PAT }}" > .netrc
+
       - name: Docker metadata
         id: meta
         uses: docker/metadata-action@v5
