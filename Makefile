@@ -3,7 +3,7 @@ BINARY_NAME=gateway
 MAIN_PATH=cmd/server/main.go
 SDK_MODULE=git.xsenth.com/neosenth/vihi-gen-go
 
-.PHONY: all build run tidy clean help test dev
+.PHONY: all build run tidy clean help test dev tag tag-patch tag-minor tag-major
 
 # Default target: build the binary
 all: build
@@ -108,4 +108,39 @@ help: ## Show this help message
 	@echo "  make dev                # Run with hot reload"
 	@echo "  make update-sdk         # Update proto SDK"
 	@echo "  make env-setup          # Create .env from example"
+
+# ==================== Version Control ====================
+
+tag: tag-patch ## Tag and push a new version (defaults to patch)
+
+tag-patch: ## Increment patch version (v1.0.0 -> v1.0.1)
+	@LATEST=$$(git describe --tags --abbrev=0 2>/dev/null || echo "v0.0.0"); \
+	MAJOR=$$(echo $$LATEST | sed 's/v//' | cut -d. -f1); \
+	MINOR=$$(echo $$LATEST | sed 's/v//' | cut -d. -f2); \
+	PATCH=$$(echo $$LATEST | sed 's/v//' | cut -d. -f3); \
+	NEW_PATCH=$$((PATCH + 1)); \
+	NEW_TAG="v$$MAJOR.$$MINOR.$$NEW_PATCH"; \
+	echo "📦 Bumping $$LATEST → $$NEW_TAG"; \
+	git tag -a $$NEW_TAG -m "Release $$NEW_TAG"; \
+	git push origin $$NEW_TAG
+
+tag-minor: ## Increment minor version (v1.0.3 -> v1.1.0)
+	@LATEST=$$(git describe --tags --abbrev=0 2>/dev/null || echo "v0.0.0"); \
+	MAJOR=$$(echo $$LATEST | sed 's/v//' | cut -d. -f1); \
+	MINOR=$$(echo $$LATEST | sed 's/v//' | cut -d. -f2); \
+	NEW_MINOR=$$((MINOR + 1)); \
+	NEW_TAG="v$$MAJOR.$$NEW_MINOR.0"; \
+	echo "📦 Bumping $$LATEST → $$NEW_TAG"; \
+	git tag -a $$NEW_TAG -m "Release $$NEW_TAG"; \
+	git push origin $$NEW_TAG
+
+tag-major: ## Increment major version (v1.2.3 -> v2.0.0)
+	@LATEST=$$(git describe --tags --abbrev=0 2>/dev/null || echo "v0.0.0"); \
+	MAJOR=$$(echo $$LATEST | sed 's/v//' | cut -d. -f1); \
+	NEW_MAJOR=$$((MAJOR + 1)); \
+	NEW_TAG="v$$NEW_MAJOR.0.0"; \
+	echo "📦 Bumping $$LATEST → $$NEW_TAG"; \
+	git tag -a $$NEW_TAG -m "Release $$NEW_TAG"; \
+	git push origin $$NEW_TAG
+
 
