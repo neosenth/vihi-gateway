@@ -67,11 +67,9 @@ func main() {
 		log.Println("Successfully connected to Redis")
 	}
 
-	// Initialize User Service client for authentication (use first service URL)
-	// Note: This assumes the first service URL is the user service for token validation
-	// In a production setup, you might want to configure this explicitly
-	authServiceURL := cfg.ServiceURLs[0]
-	userServiceClient := client.NewUserServiceClient(authServiceURL)
+	// Initialize User Service client for authentication
+	// We use the explicitly configured UserServiceURL to avoid issues with service discovery sorting
+	userServiceClient := client.NewUserServiceClient(cfg.UserServiceURL)
 
 	// Wait for dependent services to be ready
 	// This prevents the gateway from starting before its backends are available,

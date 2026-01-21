@@ -15,6 +15,7 @@ import (
 type Config struct {
 	Port                    string
 	ServiceURLs             []string
+	UserServiceURL          string
 	PublicEndpoints         map[string]bool
 	EnableReflection        bool
 	RedisMode               string
@@ -51,6 +52,7 @@ func Load() (*Config, error) {
 	cfg := &Config{
 		Port:                    getEnv("PORT", "8080"),
 		EnableReflection:        getEnvBool("ENABLE_REFLECTION", true),
+		UserServiceURL:          getEnv("SERVICE_URL_USER", "http://user-service:8001"), // Default for k8s
 		RedisMode:               redisMode,
 		RedisAddr:               getEnv("REDIS_ADDR", "localhost:6379"),
 		RedisSentinelAddrs:      filteredSentinelAddrs,
