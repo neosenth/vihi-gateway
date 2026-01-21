@@ -219,6 +219,9 @@ var defaultPublicEndpoints = []string{
 	"/user.v1.UserService/GoogleAuth",
 	"/user.v1.UserService/GetGoogleAuthURL",
 	"/user.v1.UserService/GoogleAuthCallback",
+
+	// Token management
+	"/user.v1.UserService/RefreshToken",
 }
 
 // discoverPublicEndpoints discovers all public endpoints from environment variables
