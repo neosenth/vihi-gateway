@@ -3,6 +3,7 @@ name: Build and Push
 env:
   DOCKER_REGISTRY: cr.xsenth.com
   DOCKER_IMAGE: cr.xsenth.com/neosenth/vihi-gateway
+  DOCKER_CACHE: cr.xsenth.com/neosenth/cache:vihi-gateway
 
 on:
   push:
@@ -77,9 +78,8 @@ jobs:
           platforms: linux/amd64
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=registry,ref=${{ env.DOCKER_IMAGE }}:buildcache
-          cache-to: type=inline
-          outputs: type=image,push=true
+          cache-from: type=registry,ref=${{ env.DOCKER_CACHE }}
+          cache-to: type=registry,ref=${{ env.DOCKER_CACHE }},mode=max
 
       - name: Image info
         run: |
