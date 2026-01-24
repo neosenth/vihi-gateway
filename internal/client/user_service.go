@@ -62,6 +62,7 @@ func (c *UserServiceClient) ValidateToken(ctx context.Context, token string) (*V
 	}
 
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Service-Name", "gateway") // Service header for internal endpoint
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
