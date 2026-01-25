@@ -8,8 +8,6 @@ import (
 
 	"vihi-gateway/internal/client"
 	"vihi-gateway/internal/config"
-
-	"github.com/golang-jwt/jwt/v5"
 )
 
 // Headers to pass to downstream services after authentication
@@ -91,25 +89,4 @@ func (m *AuthMiddleware) Authenticate(next http.Handler) http.Handler {
 
 		next.ServeHTTP(w, r)
 	})
-}
-
-func (m *AuthMiddleware) ValidateTokenLocal(tokenString string) (string, error) {
-	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
-		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, jwt.ErrSignatureInvalid
-		}
-		return m.jwtSecret, nil
-	})
-
-	if err != nil {
-		return "", err
-	}
-
-	if claims, ok := token.Claims.(jwt.MapClaims); ok && token.Valid {
-		if userID, ok := claims["user_id"].(string); ok {
-			return userID, nil
-		}
-	}
-
-	return "", jwt.ErrSignatureInvalid
 }
