@@ -17,7 +17,7 @@ type Config struct {
 	ServiceURLs             []string
 	UserServiceURL          string
 	PublicEndpoints         map[string]bool
-	InternalEndpoints       map[string]bool  // RPCs blocked from client access and reflection
+	InternalEndpoints       map[string]bool // RPCs blocked from client access and reflection
 	EnableReflection        bool
 	RedisMode               string
 	RedisAddr               string
@@ -210,8 +210,12 @@ var defaultPublicEndpoints = []string{
 	"/grpc.reflection.v1alpha.ServerReflection/ServerReflectionInfo",
 
 	// User registration & login
-	"/user.v1.UserService/CreateUser",
+	"/user.v1.UserService/Register",
 	"/user.v1.UserService/Authenticate",
+
+	// Email Verification (Registration Flow)
+	"/user.v1.UserService/ResendRegisterOTP",
+	"/user.v1.UserService/VerifyRegisterOTP",
 
 	// Token validation (internal use by gateway)
 	"/user.v1.UserService/ValidateToken",
@@ -313,7 +317,7 @@ var defaultInternalEndpoints = []string{
 	"/user.v1.UserService/GetUser",       // Service-to-service user lookup
 
 	// Interactions Service - Service-to-Service Only
-	"/ixns.v1.InteractionsService/GetUserEngagementProfile",      // ML/personalization
+	"/ixns.v1.InteractionsService/GetUserEngagementProfile",       // ML/personalization
 	"/ixns.v1.InteractionsService/BatchGetVideoInteractionStates", // Performance optimization
 
 	// NOTE: Admin-only RPCs (ListUsers, GetUsersByRole, DeleteUser, BanUser, etc.)
