@@ -22,19 +22,17 @@ import (
 
 // Gateway manages service discovery and reverse proxying to backends
 type Gateway struct {
-	httpClient       connect.HTTPClient
-	serviceNames     []string                          // List of all discovered service names
-	serviceDescs     []protoreflect.ServiceDescriptor  // List of all service descriptors
-	fileDescriptors  []protoreflect.FileDescriptor     // List of all file descriptors for reflection
-	serviceToURL     map[string]string                 // Maps service name to backend URL
-	proxies          map[string]*httputil.ReverseProxy // Reverse proxy per backend URL
-	internalEndpoints map[string]bool                  // Internal RPCs to filter and block
+	httpClient      connect.HTTPClient
+	serviceNames    []string                          // List of all discovered service names
+	serviceDescs    []protoreflect.ServiceDescriptor  // List of all service descriptors
+	fileDescriptors []protoreflect.FileDescriptor     // List of all file descriptors for reflection
+	serviceToURL    map[string]string                 // Maps service name to backend URL
+	proxies         map[string]*httputil.ReverseProxy // Reverse proxy per backend URL
 }
 
 // NewGateway creates a new gateway with dynamic service discovery from multiple backends
 // serviceURLs is a slice of backend service URLs to discover services from
-// internalEndpoints is a map of internal RPCs to filter from reflection and block from routing
-func NewGateway(serviceURLs []string, internalEndpoints map[string]bool) (*Gateway, error) {
+func NewGateway(serviceURLs []string) (*Gateway, error) {
 	if len(serviceURLs) == 0 {
 		return nil, fmt.Errorf("no service URLs provided")
 	}
@@ -102,6 +100,13 @@ func NewGateway(serviceURLs []string, internalEndpoints map[string]bool) (*Gatew
 		for _, serviceName := range services {
 			serviceNameStr := string(serviceName)
 
+			// Automatic filtering: Ignore any service starting with "Internal"
+			// This matches services like "video.v1.InternalVideoService"
+			if isInternalService(serviceNameStr) {
+				log.Printf("Security: Ignoring internal service from gateway and reflection: %s", serviceNameStr)
+				continue
+			}
+
 			// Map service to backend URL
 			serviceToURL[serviceNameStr] = serviceURL
 			allServiceNames = append(allServiceNames, serviceNameStr)
@@ -164,13 +169,10 @@ func NewGateway(serviceURLs []string, internalEndpoints map[string]bool) (*Gatew
 	log.Printf("Total: Discovered %d service(s) from %d backend(s)", len(allServiceNames), len(serviceURLs))
 
 	return &Gateway{
-		httpClient:       httpClient,
-		serviceNames:     allServiceNames,
-		serviceDescs:     allServiceDescs,
-		fileDescriptors:  allFileDescs,
-		serviceToURL:     serviceToURL,
-		proxies:          proxies,
-		internalEndpoints: internalEndpoints,
+		httpClient:      httpClient,
+		serviceNames:    allServiceNames,
+		serviceDescs:    allServiceDescs,
+		fileDescriptors: allFileDescs,
 	}, nil
 }
 
@@ -255,19 +257,24 @@ func (g *Gateway) isInternalEndpoint(path string) bool {
 	// Normalize path
 	path = strings.TrimSuffix(path, "/")
 
-	// Direct lookup (O(1))
-	if g.internalEndpoints[path] {
+	// Extract service name and check if it has Internal prefix
+	serviceName := extractServiceName(path)
+	if serviceName != "" && isInternalService(serviceName) {
 		return true
 	}
 
-	// Check with leading slash if not present
-	if !strings.HasPrefix(path, "/") {
-		if g.internalEndpoints["/"+path] {
-			return true
-		}
-	}
-
 	return false
+}
+
+// isInternalService checks if a service name indicates an internal service
+// e.g. "video.v1.InternalVideoService" -> true
+func isInternalService(fullServiceName string) bool {
+	parts := strings.Split(fullServiceName, ".")
+	if len(parts) == 0 {
+		return false
+	}
+	serviceSimpleName := parts[len(parts)-1]
+	return strings.HasPrefix(serviceSimpleName, "Internal")
 }
 
 // extractServiceName extracts the service name from a Connect/gRPC path
@@ -294,14 +301,14 @@ func (g *Gateway) ServiceNames() []string {
 // that exposes all discovered services through a unified reflection endpoint
 // Internal RPCs are filtered out from reflection using a filtered reflector
 func (g *Gateway) ReflectionHandler() (string, http.Handler) {
-	reflector := NewFilteredReflector(g.serviceNames, g.internalEndpoints)
+	reflector := NewFilteredReflector(g.serviceNames)
 	return grpcreflect.NewHandlerV1(reflector)
 }
 
 // ReflectionHandlerV1Alpha returns the v1alpha reflection handler
 // Internal RPCs are filtered out from reflection using a filtered reflector
 func (g *Gateway) ReflectionHandlerV1Alpha() (string, http.Handler) {
-	reflector := NewFilteredReflector(g.serviceNames, g.internalEndpoints)
+	reflector := NewFilteredReflector(g.serviceNames)
 	return grpcreflect.NewHandlerV1Alpha(reflector)
 }
 
