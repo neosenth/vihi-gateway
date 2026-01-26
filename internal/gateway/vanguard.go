@@ -28,11 +28,12 @@ type Gateway struct {
 	fileDescriptors []protoreflect.FileDescriptor     // List of all file descriptors for reflection
 	serviceToURL    map[string]string                 // Maps service name to backend URL
 	proxies         map[string]*httputil.ReverseProxy // Reverse proxy per backend URL
+	debugLogging    bool                              // Enable detailed debug logging
 }
 
 // NewGateway creates a new gateway with dynamic service discovery from multiple backends
 // serviceURLs is a slice of backend service URLs to discover services from
-func NewGateway(serviceURLs []string) (*Gateway, error) {
+func NewGateway(serviceURLs []string, debugLogging bool) (*Gateway, error) {
 	if len(serviceURLs) == 0 {
 		return nil, fmt.Errorf("no service URLs provided")
 	}
@@ -173,6 +174,9 @@ func NewGateway(serviceURLs []string) (*Gateway, error) {
 		serviceNames:    allServiceNames,
 		serviceDescs:    allServiceDescs,
 		fileDescriptors: allFileDescs,
+		serviceToURL:    serviceToURL,
+		proxies:         proxies,
+		debugLogging:    debugLogging,
 	}, nil
 }
 
@@ -207,6 +211,10 @@ func createReverseProxy(backendURL string, transport http.RoundTripper) (*httput
 		},
 		// Flush immediately for streaming support
 		FlushInterval: -1,
+		ModifyResponse: func(resp *http.Response) error {
+			// Optimization: No-op if debug logging is disabled, relying on request context logger would be better but simple check is fine here
+			return nil
+		},
 	}
 
 	return proxy, nil
@@ -248,6 +256,9 @@ func (g *Gateway) Handler() http.Handler {
 		}
 
 		// Proxy the request
+		if g.debugLogging {
+			log.Printf("[DEBUG] Proxying request %s -> %s (%s)", path, backendURL, serviceName)
+		}
 		proxy.ServeHTTP(w, r)
 	})
 }

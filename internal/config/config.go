@@ -26,10 +26,10 @@ type Config struct {
 	RedisSentinelPassword   string
 	RedisKeyPrefix          string
 	JWTSecret               string
-	RateLimitPerMin         int
-	RateLimitPerHour        int
-	CircuitBreakerThreshold int
-	ServiceWaitTimeout      time.Duration
+	RateLimitPerMin    int
+	RateLimitPerHour   int
+	ServiceWaitTimeout time.Duration
+	EnableDebugLogging      bool
 }
 
 func Load() (*Config, error) {
@@ -61,10 +61,10 @@ func Load() (*Config, error) {
 		RedisSentinelPassword:   getEnv("REDIS_SENTINEL_PASSWORD", ""),
 		RedisKeyPrefix:          getEnv("REDIS_KEY_PREFIX", "gateway"),
 		JWTSecret:               getEnv("JWT_SECRET", "secret-key-change-in-production"),
-		RateLimitPerMin:         getEnvInt("RATE_LIMIT_PER_MIN", 60),
-		RateLimitPerHour:        getEnvInt("RATE_LIMIT_PER_HOUR", 1000),
-		CircuitBreakerThreshold: getEnvInt("CIRCUIT_BREAKER_THRESHOLD", 5),
-		ServiceWaitTimeout:      getEnvDuration("SERVICE_WAIT_TIMEOUT", 10*time.Minute),
+		RateLimitPerMin:    getEnvInt("RATE_LIMIT_PER_MIN", 60),
+		RateLimitPerHour:   getEnvInt("RATE_LIMIT_PER_HOUR", 1000),
+		ServiceWaitTimeout: getEnvDuration("SERVICE_WAIT_TIMEOUT", 10*time.Minute),
+		EnableDebugLogging:      getEnvBool("ENABLE_DEBUG_LOGGING", false),
 	}
 
 	// Auto-discover service URLs from environment variables with prefix SERVICE_URL_
@@ -197,8 +197,9 @@ func getEnvDuration(key string, defaultValue time.Duration) time.Duration {
 // defaultPublicEndpoints are the default endpoints that don't require authentication
 // These are used if no PUBLIC_ENDPOINT_* environment variables are set
 var defaultPublicEndpoints = []string{
-	// Health check
+	// Health check (liveness) and readiness
 	"/health",
+	"/ready",
 
 	// gRPC/Connect Reflection (for service discovery tools)
 	"/grpc.reflection.v1.ServerReflection/ServerReflectionInfo",

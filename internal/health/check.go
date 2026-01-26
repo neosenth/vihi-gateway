@@ -10,6 +10,77 @@ import (
 	"time"
 )
 
+// ReadyHandler returns an http.HandlerFunc for readiness probes.
+// It returns 200 only if getServiceNames() is non-empty and at least one backend from backendURLs is reachable.
+// checkTimeout is the max duration for backend reachability checks.
+func ReadyHandler(getServiceNames func() []string, backendURLs []string, checkTimeout time.Duration) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if len(getServiceNames()) == 0 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			w.Write([]byte("no services discovered"))
+			return
+		}
+		if len(backendURLs) > 0 && !CheckBackendsReachable(backendURLs, checkTimeout) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			w.Write([]byte("no backend reachable"))
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("OK"))
+	}
+}
+
+// CheckBackendsReachable returns true if at least one of the given backend URLs
+// responds with 200 on GET {url}/health within the given timeout.
+func CheckBackendsReachable(backendURLs []string, timeout time.Duration) bool {
+	if len(backendURLs) == 0 {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	client := &http.Client{Timeout: 2 * time.Second}
+	var wg sync.WaitGroup
+	ok := make(chan struct{}, 1)
+	done := make(chan struct{})
+	for _, u := range backendURLs {
+		healthURL := strings.TrimRight(u, "/") + "/health"
+		wg.Add(1)
+		go func(url string) {
+			defer wg.Done()
+			if ctx.Err() != nil {
+				return
+			}
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+			if err != nil {
+				return
+			}
+			resp, err := client.Do(req)
+			if err != nil {
+				return
+			}
+			resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				select {
+				case ok <- struct{}{}:
+				default:
+				}
+			}
+		}(healthURL)
+	}
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-ok:
+		return true
+	case <-done:
+		return false
+	}
+}
+
 // WaitForServices blocks until all provided service URLs are healthy or the timeout is reached.
 // It checks the /health endpoint of each service.
 func WaitForServices(urls []string, timeout time.Duration) error {

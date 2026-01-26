@@ -83,7 +83,7 @@ func main() {
 	if len(cfg.ServiceURLs) > 0 {
 		log.Printf("Service URLs: %v", cfg.ServiceURLs)
 	}
-	vanguardGateway, err := gateway.NewGateway(cfg.ServiceURLs)
+	vanguardGateway, err := gateway.NewGateway(cfg.ServiceURLs, cfg.EnableDebugLogging)
 	if err != nil {
 		log.Fatalf("Failed to initialize Vanguard gateway: %v", err)
 	}
@@ -92,16 +92,18 @@ func main() {
 	// Initialize middlewares
 	authMiddleware := middleware.NewAuthMiddleware(userServiceClient, cfg.JWTSecret, cfg)
 	rateLimitMiddleware := middleware.NewRateLimitMiddleware(redisClient, cfg.RedisKeyPrefix, cfg.RateLimitPerMin, cfg.RateLimitPerHour)
-	circuitBreakerMiddleware := middleware.NewCircuitBreakerMiddleware(cfg.CircuitBreakerThreshold, 30*time.Second)
 
 	// Setup HTTP mux
 	mux := http.NewServeMux()
 
-	// Health check endpoint
+	// Health check endpoint (liveness)
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("OK"))
 	})
+
+	// Readiness: 200 only if gateway has discovered services and at least one backend is reachable
+	mux.HandleFunc("/ready", health.ReadyHandler(vanguardGateway.ServiceNames, cfg.ServiceURLs, 2*time.Second))
 
 	// Register reflection handlers if enabled (aggregates all backend services)
 	if cfg.EnableReflection {
@@ -115,13 +117,9 @@ func main() {
 	// Setup Vanguard handler for all other routes
 	mux.Handle("/", vanguardGateway.Handler())
 
-	// Apply middlewares (auth -> rate limit -> circuit breaker -> vanguard)
+	// Apply middlewares (auth -> rate limit -> vanguard)
 	handler := authMiddleware.Authenticate(
-		rateLimitMiddleware.RateLimit(
-			circuitBreakerMiddleware.CircuitBreak("user-service")(
-				mux,
-			),
-		),
+		rateLimitMiddleware.RateLimit(mux),
 	)
 
 	// CORS middleware

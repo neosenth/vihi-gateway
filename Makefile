@@ -77,7 +77,6 @@ env-show: ## Show current environment configuration (non-sensitive)
 	@echo "  REDIS_ADDR:              $${REDIS_ADDR:-localhost:6379}"
 	@echo "  RATE_LIMIT_PER_MIN:      $${RATE_LIMIT_PER_MIN:-60}"
 	@echo "  RATE_LIMIT_PER_HOUR:     $${RATE_LIMIT_PER_HOUR:-1000}"
-	@echo "  CIRCUIT_BREAKER_THRESHOLD: $${CIRCUIT_BREAKER_THRESHOLD:-5}"
 	@echo ""
 	@echo "Service URLs configured:"
 	@env | grep "^SERVICE_URL_" | sort || echo "  (none - using defaults)"

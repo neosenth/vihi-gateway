@@ -1,6 +1,6 @@
 # API Gateway
 
-The API Gateway is a dynamic, protocol-aware gateway built with ConnectRPC Vanguard. It automatically discovers services via gRPC reflection and provides authentication, rate limiting, and circuit breaking for all backend services.
+The API Gateway is a dynamic, protocol-aware gateway built with ConnectRPC Vanguard. It automatically discovers services via gRPC reflection and provides authentication and rate limiting for all backend services.
 
 ## Features
 
@@ -8,8 +8,8 @@ The API Gateway is a dynamic, protocol-aware gateway built with ConnectRPC Vangu
 - **Protocol Transcoding**: Supports REST, Connect, gRPC, and gRPC-Web protocols
 - **Authentication & Authorization**: Validates JWT tokens via User Service, with configurable public endpoints
 - **Rate Limiting**: Per-user and per-IP rate limiting using Redis
-- **Circuit Breaking**: Protects downstream services from cascading failures
 - **Request Routing**: Routes requests to appropriate microservices using Vanguard transcoder
+- **Liveness & Readiness**: `/health` (liveness) and `/ready` (readiness; requires discovered services and at least one reachable backend)
 - **CORS Support**: Handles cross-origin requests
 
 ## Architecture
@@ -21,7 +21,6 @@ Gateway (Port 8080)
     ├─ CORS Middleware
     ├─ Authentication Middleware (checks public endpoints)
     ├─ Rate Limiting Middleware
-    ├─ Circuit Breaker Middleware
     └─ Vanguard Transcoder
         ├─ Dynamic Service Discovery (via Reflection)
         └─ Protocol Transcoding
@@ -53,7 +52,6 @@ cp env.example .env
 - `JWT_SECRET`: JWT secret key for token validation (must match user-service)
 - `RATE_LIMIT_PER_MIN`: Requests per minute per user/IP (default: 60)
 - `RATE_LIMIT_PER_HOUR`: Requests per hour per user/IP (default: 1000)
-- `CIRCUIT_BREAKER_THRESHOLD`: Failure threshold for circuit breaker (default: 5)
 
 ### Example .env File
 
@@ -75,9 +73,6 @@ JWT_SECRET=your-secret-key-change-in-production
 # Rate Limiting
 RATE_LIMIT_PER_MIN=60
 RATE_LIMIT_PER_HOUR=1000
-
-# Circuit Breaker
-CIRCUIT_BREAKER_THRESHOLD=5
 ```
 
 ## Running
@@ -123,7 +118,8 @@ The following endpoints don't require authentication (configured in `internal/co
 - `/user.v1.UserService/CreateUser`
 - `/user.v1.UserService/SendOTP`
 - `/user.v1.UserService/VerifyOTP`
-- `/health`
+- `/health` — liveness
+- `/ready` — readiness (200 only when services are discovered and at least one backend is reachable)
 
 All other endpoints require a valid JWT token in the `Authorization: Bearer <token>` header.
 
@@ -204,8 +200,11 @@ curl -X POST http://localhost:8080/user.v1.UserService/GetUser \
 
 4. **Test endpoints**:
    ```bash
-   # Health check
+   # Liveness
    curl http://localhost:8080/health
+   
+   # Readiness (200 when gateway has discovered services and a backend is reachable)
+   curl http://localhost:8080/ready
    
    # Authenticate (public)
    curl -X POST http://localhost:8080/user.v1.UserService/Authenticate \
@@ -240,13 +239,6 @@ The gateway includes rate limit information in response headers:
 - `X-RateLimit-Limit-Hour`: Requests allowed per hour
 - `X-RateLimit-Remaining-Hour`: Remaining requests this hour
 
-## Circuit Breaker
-
-The circuit breaker protects backend services by:
-- Opening the circuit after `CIRCUIT_BREAKER_THRESHOLD` consecutive failures
-- Returning 503 Service Unavailable when circuit is open
-- Automatically attempting recovery after timeout period
-
 ## Troubleshooting
 
 ### "no service URLs configured" error
@@ -280,10 +272,11 @@ vihi-gateway/
 │   │   └── config.go        # Configuration loading
 │   ├── gateway/
 │   │   └── vanguard.go      # Vanguard transcoder & service discovery
+│   ├── health/
+│   │   └── check.go         # Liveness/readiness and backend reachability
 │   ├── middleware/
 │   │   ├── auth.go          # Authentication middleware
-│   │   ├── ratelimit.go     # Rate limiting middleware
-│   │   └── circuitbreaker.go # Circuit breaker middleware
+│   │   └── ratelimit.go     # Rate limiting middleware
 │   └── client/
 │       └── user_service.go  # User service client for token validation
 ├── env.example              # Example environment configuration
