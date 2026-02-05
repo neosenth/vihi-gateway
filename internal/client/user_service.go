@@ -54,8 +54,8 @@ func (c *UserServiceClient) ValidateToken(ctx context.Context, token string) (*V
 		return nil, err
 	}
 
-	// Make HTTP request to User Service
-	url := c.baseURL + "/user.v1.UserService/ValidateToken"
+	// Make HTTP request to Internal User Service (service-to-service only)
+	url := c.baseURL + "/user.v1.InternalUserService/ValidateToken"
 	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewBuffer(jsonData))
 	if err != nil {
 		return nil, err
