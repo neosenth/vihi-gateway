@@ -20,14 +20,14 @@ const (
 
 type AuthMiddleware struct {
 	userServiceClient *client.UserServiceClient
-	jwtSecret         []byte
 	cfg               *config.Config
 }
 
-func NewAuthMiddleware(userServiceClient *client.UserServiceClient, jwtSecret string, cfg *config.Config) *AuthMiddleware {
+// NewAuthMiddleware creates an auth middleware that validates tokens via user-service RPC
+// Note: All JWT validation is done by the user-service, not locally in the gateway
+func NewAuthMiddleware(userServiceClient *client.UserServiceClient, cfg *config.Config) *AuthMiddleware {
 	return &AuthMiddleware{
 		userServiceClient: userServiceClient,
-		jwtSecret:         []byte(jwtSecret),
 		cfg:               cfg,
 	}
 }

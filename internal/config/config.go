@@ -13,23 +13,27 @@ import (
 )
 
 type Config struct {
-	Port                    string
-	ServiceURLs             []string
-	UserServiceURL          string
-	PublicEndpoints         map[string]bool
-	EnableReflection        bool
-	RedisMode               string
-	RedisAddr               string
-	RedisSentinelAddrs      []string
-	RedisMasterName         string
-	RedisPassword           string
-	RedisSentinelPassword   string
-	RedisKeyPrefix          string
-	JWTSecret               string
-	RateLimitPerMin    int
-	RateLimitPerHour   int
-	ServiceWaitTimeout time.Duration
-	EnableDebugLogging      bool
+	Port                  string
+	ServiceURLs           []string
+	UserServiceURL        string
+	PublicEndpoints       map[string]bool
+	EnableReflection      bool
+	RedisMode             string
+	RedisAddr             string
+	RedisSentinelAddrs    []string
+	RedisMasterName       string
+	RedisPassword         string
+	RedisSentinelPassword string
+	RedisKeyPrefix        string
+	RateLimitPerMin       int
+	RateLimitPerHour      int
+	ServiceWaitTimeout    time.Duration
+	EnableDebugLogging    bool
+	// CORS Configuration
+	CORSAllowedOrigins   []string
+	CORSAllowCredentials bool
+	// Trusted proxy configuration for client IP extraction
+	TrustProxy bool
 }
 
 func Load() (*Config, error) {
@@ -37,6 +41,9 @@ func Load() (*Config, error) {
 	if err := godotenv.Load(); err != nil {
 		log.Println("No .env file found, relying on environment variables")
 	}
+
+	// Note: JWT validation is handled by user-service via RPC call
+	// Gateway does not need JWT_SECRET - it delegates all token validation
 
 	// Redis Configuration
 	redisMode := getEnv("REDIS_MODE", "standalone")
@@ -49,22 +56,33 @@ func Load() (*Config, error) {
 		}
 	}
 
+	// CORS Configuration
+	corsOrigins := getEnvSlice("CORS_ALLOWED_ORIGINS", []string{})
+	if len(corsOrigins) == 0 {
+		log.Println("Warning: CORS_ALLOWED_ORIGINS not set, defaulting to localhost only")
+		corsOrigins = []string{"http://localhost:3000", "http://localhost:8080"}
+	}
+
 	cfg := &Config{
-		Port:                    getEnv("PORT", "8080"),
-		EnableReflection:        getEnvBool("ENABLE_REFLECTION", true),
-		UserServiceURL:          getEnv("SERVICE_URL_USER", "http://user-service:8001"), // Default for k8s
-		RedisMode:               redisMode,
-		RedisAddr:               getEnv("REDIS_ADDR", "localhost:6379"),
-		RedisSentinelAddrs:      filteredSentinelAddrs,
-		RedisMasterName:         getEnv("REDIS_MASTER_NAME", "mymaster"),
-		RedisPassword:           getEnv("REDIS_PASSWORD", ""),
-		RedisSentinelPassword:   getEnv("REDIS_SENTINEL_PASSWORD", ""),
-		RedisKeyPrefix:          getEnv("REDIS_KEY_PREFIX", "gateway"),
-		JWTSecret:               getEnv("JWT_SECRET", "secret-key-change-in-production"),
-		RateLimitPerMin:    getEnvInt("RATE_LIMIT_PER_MIN", 60),
-		RateLimitPerHour:   getEnvInt("RATE_LIMIT_PER_HOUR", 1000),
-		ServiceWaitTimeout: getEnvDuration("SERVICE_WAIT_TIMEOUT", 10*time.Minute),
-		EnableDebugLogging:      getEnvBool("ENABLE_DEBUG_LOGGING", false),
+		Port:                  getEnv("PORT", "8080"),
+		EnableReflection:      getEnvBool("ENABLE_REFLECTION", true),
+		UserServiceURL:        getEnv("SERVICE_URL_USER", "http://user-service:8001"), // Default for k8s
+		RedisMode:             redisMode,
+		RedisAddr:             getEnv("REDIS_ADDR", "localhost:6379"),
+		RedisSentinelAddrs:    filteredSentinelAddrs,
+		RedisMasterName:       getEnv("REDIS_MASTER_NAME", "mymaster"),
+		RedisPassword:         getEnv("REDIS_PASSWORD", ""),
+		RedisSentinelPassword: getEnv("REDIS_SENTINEL_PASSWORD", ""),
+		RedisKeyPrefix:        getEnv("REDIS_KEY_PREFIX", "gateway"),
+		RateLimitPerMin:       getEnvInt("RATE_LIMIT_PER_MIN", 60),
+		RateLimitPerHour:      getEnvInt("RATE_LIMIT_PER_HOUR", 1000),
+		ServiceWaitTimeout:    getEnvDuration("SERVICE_WAIT_TIMEOUT", 10*time.Minute),
+		EnableDebugLogging:    getEnvBool("ENABLE_DEBUG_LOGGING", false),
+		// CORS
+		CORSAllowedOrigins:   corsOrigins,
+		CORSAllowCredentials: getEnvBool("CORS_ALLOW_CREDENTIALS", true),
+		// Trust proxy (set to true when behind load balancer/reverse proxy)
+		TrustProxy: getEnvBool("TRUST_PROXY", true),
 	}
 
 	// Auto-discover service URLs from environment variables with prefix SERVICE_URL_
@@ -192,6 +210,23 @@ func getEnvDuration(key string, defaultValue time.Duration) time.Duration {
 		return defaultValue
 	}
 	return duration
+}
+
+// getEnvSlice parses a comma-separated environment variable into a slice
+func getEnvSlice(key string, defaultValue []string) []string {
+	value := os.Getenv(key)
+	if value == "" {
+		return defaultValue
+	}
+	parts := strings.Split(value, ",")
+	result := make([]string, 0, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			result = append(result, p)
+		}
+	}
+	return result
 }
 
 // defaultPublicEndpoints are the default endpoints that don't require authentication

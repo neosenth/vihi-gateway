@@ -2,26 +2,34 @@ package middleware
 
 import (
 	"fmt"
+	"log"
+	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/redis/go-redis/v9"
 )
+
+// HeaderClientIP is the standardized header for client IP forwarding
+const HeaderClientIP = "X-Client-IP"
 
 type RateLimitMiddleware struct {
 	redisClient *redis.Client
 	keyPrefix   string
 	perMin      int
 	perHour     int
+	trustProxy  bool
 }
 
-func NewRateLimitMiddleware(redisClient *redis.Client, keyPrefix string, perMin, perHour int) *RateLimitMiddleware {
+func NewRateLimitMiddleware(redisClient *redis.Client, keyPrefix string, perMin, perHour int, trustProxy bool) *RateLimitMiddleware {
 	return &RateLimitMiddleware{
 		redisClient: redisClient,
 		keyPrefix:   keyPrefix,
 		perMin:      perMin,
 		perHour:     perHour,
+		trustProxy:  trustProxy,
 	}
 }
 
@@ -29,13 +37,22 @@ func (m *RateLimitMiddleware) RateLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 
+		// Extract and set real client IP for downstream services
+		clientIP := m.extractClientIP(r)
+		r.Header.Set(HeaderClientIP, clientIP)
+
 		// Get identifier (user ID or IP)
-		identifier := m.getIdentifier(r)
+		identifier := m.getIdentifier(r, clientIP)
 
 		// Check per-minute limit
 		minKey := fmt.Sprintf("ratelimit:%s:min:%s", m.keyPrefix, identifier)
 		minCount, err := m.redisClient.Incr(ctx, minKey).Result()
-		if err == nil {
+		if err != nil {
+			// SECURITY: Log the error but continue (fail-open for general rate limiting)
+			// The gateway rate limiting is a first line of defense; services have their own
+			log.Printf("Rate limit Redis error (minute): %v - allowing request", err)
+			minCount = 0
+		} else {
 			if minCount == 1 {
 				m.redisClient.Expire(ctx, minKey, time.Minute)
 			}
@@ -48,7 +65,10 @@ func (m *RateLimitMiddleware) RateLimit(next http.Handler) http.Handler {
 		// Check per-hour limit
 		hourKey := fmt.Sprintf("ratelimit:%s:hour:%s", m.keyPrefix, identifier)
 		hourCount, err := m.redisClient.Incr(ctx, hourKey).Result()
-		if err == nil {
+		if err != nil {
+			log.Printf("Rate limit Redis error (hour): %v - allowing request", err)
+			hourCount = 0
+		} else {
 			if hourCount == 1 {
 				m.redisClient.Expire(ctx, hourKey, time.Hour)
 			}
@@ -68,16 +88,60 @@ func (m *RateLimitMiddleware) RateLimit(next http.Handler) http.Handler {
 	})
 }
 
-func (m *RateLimitMiddleware) getIdentifier(r *http.Request) string {
+// extractClientIP extracts the real client IP from the request
+// It handles various proxy headers and returns a clean IP address
+func (m *RateLimitMiddleware) extractClientIP(r *http.Request) string {
+	var ip string
+
+	if m.trustProxy {
+		// Check X-Real-IP first (set by nginx/other proxies)
+		if realIP := r.Header.Get("X-Real-IP"); realIP != "" {
+			ip = strings.TrimSpace(realIP)
+		}
+
+		// Check X-Forwarded-For if X-Real-IP not set
+		// Format: client, proxy1, proxy2 - take the first (leftmost) IP
+		if ip == "" {
+			if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
+				// Take the first IP in the chain (original client)
+				parts := strings.Split(forwarded, ",")
+				if len(parts) > 0 {
+					ip = strings.TrimSpace(parts[0])
+				}
+			}
+		}
+	}
+
+	// Fallback to RemoteAddr
+	if ip == "" {
+		ip = r.RemoteAddr
+	}
+
+	// Remove port from IP if present
+	if host, _, err := net.SplitHostPort(ip); err == nil {
+		ip = host
+	}
+
+	// Validate IP format
+	if parsedIP := net.ParseIP(ip); parsedIP == nil {
+		// Invalid IP, use a safe fallback
+		log.Printf("Warning: Invalid client IP '%s', using RemoteAddr", ip)
+		if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+			ip = host
+		} else {
+			ip = r.RemoteAddr
+		}
+	}
+
+	return ip
+}
+
+func (m *RateLimitMiddleware) getIdentifier(r *http.Request, clientIP string) string {
 	// Try to get user ID from context (if authenticated)
 	if userID, ok := r.Context().Value("user_id").(string); ok {
 		return "user:" + userID
 	}
 
-	// Fallback to IP address
-	ip := r.RemoteAddr
-	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
-		ip = forwarded
-	}
-	return "ip:" + ip
+	// Use the properly extracted client IP
+	return "ip:" + clientIP
 }

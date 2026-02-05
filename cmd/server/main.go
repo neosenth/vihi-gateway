@@ -90,8 +90,9 @@ func main() {
 	log.Println("Vanguard gateway initialized successfully")
 
 	// Initialize middlewares
-	authMiddleware := middleware.NewAuthMiddleware(userServiceClient, cfg.JWTSecret, cfg)
-	rateLimitMiddleware := middleware.NewRateLimitMiddleware(redisClient, cfg.RedisKeyPrefix, cfg.RateLimitPerMin, cfg.RateLimitPerHour)
+	// Note: Auth middleware validates tokens by calling user-service, not locally
+	authMiddleware := middleware.NewAuthMiddleware(userServiceClient, cfg)
+	rateLimitMiddleware := middleware.NewRateLimitMiddleware(redisClient, cfg.RedisKeyPrefix, cfg.RateLimitPerMin, cfg.RateLimitPerHour, cfg.TrustProxy)
 
 	// Setup HTTP mux
 	mux := http.NewServeMux()
@@ -122,22 +123,29 @@ func main() {
 		rateLimitMiddleware.RateLimit(mux),
 	)
 
-	// CORS middleware
+	// CORS middleware - Use configured origins instead of wildcard
 	c := cors.New(cors.Options{
-		AllowedOrigins: []string{"*"},
-		AllowedMethods: []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
-		AllowedHeaders: []string{"*"},
+		AllowedOrigins:   cfg.CORSAllowedOrigins,
+		AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"},
+		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-CSRF-Token", "Connect-Protocol-Version", "X-Requested-With"},
+		ExposedHeaders:   []string{"X-RateLimit-Limit-Minute", "X-RateLimit-Remaining-Minute", "X-RateLimit-Limit-Hour", "X-RateLimit-Remaining-Hour"},
+		AllowCredentials: cfg.CORSAllowCredentials,
+		MaxAge:           300,
 	})
+	log.Printf("CORS configured with origins: %v", cfg.CORSAllowedOrigins)
 
 	handler = c.Handler(handler)
 
 	// Wrap with h2c for HTTP/2 Cleartext support (required for gRPC/Connect reflection)
 	h2cHandler := h2c.NewHandler(handler, &http2.Server{})
 
-	// Start server
+	// Start server with proper timeouts
 	server := &http.Server{
-		Addr:    ":" + cfg.Port,
-		Handler: h2cHandler,
+		Addr:         ":" + cfg.Port,
+		Handler:      h2cHandler,
+		ReadTimeout:  30 * time.Second,
+		WriteTimeout: 60 * time.Second, // Higher for streaming responses
+		IdleTimeout:  120 * time.Second,
 	}
 
 	go func() {

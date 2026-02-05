@@ -193,15 +193,34 @@ func createReverseProxy(backendURL string, transport http.RoundTripper) (*httput
 			req.URL.Host = target.Host
 			req.Host = target.Host
 
-			// Add forwarded headers
-			if req.Header.Get("X-Forwarded-For") == "" {
-				req.Header.Set("X-Forwarded-For", req.RemoteAddr)
-			}
+			// Preserve X-Client-IP set by rate limit middleware (this is the real client IP)
+			// This header is trusted by downstream services as it's set by the gateway
+			// The X-Client-IP header should already be set by the rate limit middleware
+
+			// Add standard forwarded headers for compatibility
 			if req.Header.Get("X-Forwarded-Proto") == "" {
-				req.Header.Set("X-Forwarded-Proto", target.Scheme)
+				// Use https if originally received over TLS, otherwise match target
+				if req.TLS != nil {
+					req.Header.Set("X-Forwarded-Proto", "https")
+				} else {
+					req.Header.Set("X-Forwarded-Proto", target.Scheme)
+				}
 			}
 			if req.Header.Get("X-Forwarded-Host") == "" {
 				req.Header.Set("X-Forwarded-Host", req.Host)
+			}
+
+			// Append to X-Forwarded-For chain (preserve existing chain)
+			// The first IP in this chain is the original client (set by upstream proxy/LB)
+			// We append the immediate client (RemoteAddr) to track the full path
+			clientIP := req.RemoteAddr
+			if host, _, err := net.SplitHostPort(clientIP); err == nil {
+				clientIP = host
+			}
+			if existing := req.Header.Get("X-Forwarded-For"); existing != "" {
+				req.Header.Set("X-Forwarded-For", existing+", "+clientIP)
+			} else {
+				req.Header.Set("X-Forwarded-For", clientIP)
 			}
 		},
 		Transport: transport,
@@ -212,7 +231,9 @@ func createReverseProxy(backendURL string, transport http.RoundTripper) (*httput
 		// Flush immediately for streaming support
 		FlushInterval: -1,
 		ModifyResponse: func(resp *http.Response) error {
-			// Optimization: No-op if debug logging is disabled, relying on request context logger would be better but simple check is fine here
+			// Remove any internal headers that shouldn't be exposed to clients
+			// (these are set by downstream services for internal use)
+			resp.Header.Del("X-Service-Name")
 			return nil
 		},
 	}
