@@ -11,6 +11,7 @@ The API Gateway is a dynamic, protocol-aware gateway built with ConnectRPC Vangu
 - **Request Routing**: Routes requests to appropriate microservices using Vanguard transcoder
 - **Liveness & Readiness**: `/health` (liveness) and `/ready` (readiness; requires discovered services and at least one reachable backend)
 - **CORS Support**: Handles cross-origin requests
+- **Internal services**: Services whose name starts with `Internal` (e.g. `InternalVideoService`) are not discovered for routing and are excluded from gateway reflection (symbol lookups return NotFound)
 
 ## Architecture
 

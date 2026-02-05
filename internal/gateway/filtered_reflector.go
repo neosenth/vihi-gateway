@@ -30,11 +30,11 @@ func NewFilteredReflector(
 		serviceNames: serviceNames,
 	}
 
-	// We use the global registry for resolution, assuming that
-	// filteredNamer.Names() only returns safe services.
-	// We don't need a custom resolver anymore since we treat entire services as internal/external.
+	// Use a filtering resolver so internal services (and their methods) are not
+	// resolvable via reflection — they return NotFound.
+	filteringResolver := NewFilteringResolver(protoregistry.GlobalFiles)
 	return grpcreflect.NewReflector(
 		namer,
-		grpcreflect.WithDescriptorResolver(protoregistry.GlobalFiles),
+		grpcreflect.WithDescriptorResolver(filteringResolver),
 	)
 }
