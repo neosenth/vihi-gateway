@@ -29,6 +29,7 @@ type Config struct {
 	RateLimitPerHour      int
 	ServiceWaitTimeout    time.Duration
 	EnableDebugLogging    bool
+	EnableRequestTiming   bool
 	// CORS Configuration
 	CORSAllowedOrigins   []string
 	CORSAllowCredentials bool
@@ -78,6 +79,7 @@ func Load() (*Config, error) {
 		RateLimitPerHour:      getEnvInt("RATE_LIMIT_PER_HOUR", 1000),
 		ServiceWaitTimeout:    getEnvDuration("SERVICE_WAIT_TIMEOUT", 10*time.Minute),
 		EnableDebugLogging:    getEnvBool("ENABLE_DEBUG_LOGGING", false),
+		EnableRequestTiming:   getEnvBool("ENABLE_REQUEST_TIMING", true),
 		// CORS
 		CORSAllowedOrigins:   corsOrigins,
 		CORSAllowCredentials: getEnvBool("CORS_ALLOW_CREDENTIALS", true),

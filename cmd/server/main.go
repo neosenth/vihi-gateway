@@ -93,6 +93,7 @@ func main() {
 	// Note: Auth middleware validates tokens by calling user-service, not locally
 	authMiddleware := middleware.NewAuthMiddleware(userServiceClient, cfg)
 	rateLimitMiddleware := middleware.NewRateLimitMiddleware(redisClient, cfg.RedisKeyPrefix, cfg.RateLimitPerMin, cfg.RateLimitPerHour, cfg.TrustProxy)
+	timingMiddleware := middleware.NewTimingMiddleware(cfg.EnableRequestTiming)
 
 	// Setup HTTP mux
 	mux := http.NewServeMux()
@@ -118,9 +119,12 @@ func main() {
 	// Setup Vanguard handler for all other routes
 	mux.Handle("/", vanguardGateway.Handler())
 
-	// Apply middlewares (auth -> rate limit -> vanguard)
-	handler := authMiddleware.Authenticate(
-		rateLimitMiddleware.RateLimit(mux),
+	// Apply middlewares (timing -> auth -> rate limit -> vanguard)
+	// Timing middleware is outermost to capture full request duration including auth/rate limiting
+	handler := timingMiddleware.Timing(
+		authMiddleware.Authenticate(
+			rateLimitMiddleware.RateLimit(mux),
+		),
 	)
 
 	// CORS middleware - Use configured origins instead of wildcard
@@ -152,6 +156,7 @@ func main() {
 		log.Printf("Gateway starting on port %s", cfg.Port)
 		log.Printf("Configured %d service URL(s): %v", len(cfg.ServiceURLs), cfg.ServiceURLs)
 		log.Printf("Configured %d public endpoint(s)", len(cfg.PublicEndpoints))
+		log.Printf("Request timing logging: %v", cfg.EnableRequestTiming)
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("Server failed: %v", err)
 		}
