@@ -10,7 +10,8 @@ import (
 	"vihi-gateway/internal/config"
 )
 
-// Headers to pass to downstream services after authentication
+// Headers to pass to downstream services after authentication.
+// Downstream services must use X-User-ID as the canonical identity; X-User-Username is for display only (see docs/USER_ID_AS_IDENTIFIER.md).
 const (
 	HeaderUserID        = "X-User-ID"
 	HeaderUserUsername  = "X-User-Username"
