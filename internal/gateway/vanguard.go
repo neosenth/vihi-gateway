@@ -46,8 +46,9 @@ func NewGateway(serviceURLs []string, debugLogging bool) (*Gateway, error) {
 		},
 	}
 
+	// No Timeout on client so ReverseProxy can keep streaming (bidi) connections open.
+	// Without this, MessageStream and other long-lived streams would close after 30s.
 	httpClient := &http.Client{
-		Timeout:   30 * time.Second,
 		Transport: transport,
 	}
 

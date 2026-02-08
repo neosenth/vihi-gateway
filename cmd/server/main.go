@@ -143,13 +143,16 @@ func main() {
 	// Wrap with h2c for HTTP/2 Cleartext support (required for gRPC/Connect reflection)
 	h2cHandler := h2c.NewHandler(handler, &http2.Server{})
 
-	// Start server with proper timeouts
+	// Start server with timeouts that allow long-lived bidi streams (e.g. MessageStream).
+	// ReadHeaderTimeout: limit time to read headers (slowloris protection).
+	// ReadTimeout/WriteTimeout: 0 so request/response body copy can run indefinitely for streaming.
 	server := &http.Server{
-		Addr:         ":" + cfg.Port,
-		Handler:      h2cHandler,
-		ReadTimeout:  30 * time.Second,
-		WriteTimeout: 60 * time.Second, // Higher for streaming responses
-		IdleTimeout:  120 * time.Second,
+		Addr:              ":" + cfg.Port,
+		Handler:           h2cHandler,
+		ReadHeaderTimeout: 30 * time.Second,
+		ReadTimeout:       0, // Required for bidi: client keeps request body open; proxy must not timeout on body read
+		WriteTimeout:      0, // Required for bidi: response stream stays open
+		IdleTimeout:       120 * time.Second,
 	}
 
 	go func() {
