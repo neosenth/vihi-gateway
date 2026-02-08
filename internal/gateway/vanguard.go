@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -19,6 +20,29 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
 )
+
+// noErrorStreamBody wraps a request body and treats HTTP/2 "stream error: ... NO_ERROR"
+// as io.EOF so the reverse proxy body copy completes without logging an error when
+// the client closes the stream gracefully (e.g. bidi stream reconnect or app background).
+type noErrorStreamBody struct {
+	io.ReadCloser
+}
+
+func (b *noErrorStreamBody) Read(p []byte) (n int, err error) {
+	n, err = b.ReadCloser.Read(p)
+	if err != nil && err != io.EOF && isStreamNoError(err) {
+		return n, io.EOF
+	}
+	return n, err
+}
+
+func isStreamNoError(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := err.Error()
+	return strings.Contains(s, "stream error") && strings.Contains(s, "NO_ERROR")
+}
 
 // Gateway manages service discovery and reverse proxying to backends
 type Gateway struct {
@@ -193,6 +217,11 @@ func createReverseProxy(backendURL string, transport http.RoundTripper) (*httput
 			req.URL.Scheme = target.Scheme
 			req.URL.Host = target.Host
 			req.Host = target.Host
+
+			// Treat HTTP/2 graceful stream close (NO_ERROR) as EOF so proxy doesn't log "read error during body copy"
+			if req.Body != nil {
+				req.Body = &noErrorStreamBody{ReadCloser: req.Body}
+			}
 
 			// Preserve X-Client-IP set by rate limit middleware (this is the real client IP)
 			// This header is trusted by downstream services as it's set by the gateway
