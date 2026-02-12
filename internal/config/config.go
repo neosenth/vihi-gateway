@@ -264,6 +264,12 @@ var defaultPublicEndpoints = []string{
 
 	// Token management
 	"/user.v1.UserService/RefreshToken",
+
+	// Interaction read (comments, engagement stats – no auth required for viewing)
+	"/interaction.v1.InteractionService/GetVideoComments",
+	"/interaction.v1.InteractionService/GetCommentReplies",
+	"/interaction.v1.InteractionService/GetVideoShares",
+	"/interaction.v1.InteractionService/GetVideoEngagementStats",
 }
 
 // discoverPublicEndpoints discovers all public endpoints from environment variables
