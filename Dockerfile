@@ -9,9 +9,13 @@ WORKDIR /app
 
 # Copy go mod files
 COPY go.mod go.sum ./
+COPY .netrc /root/.netrc
 
 # Download dependencies
-RUN go mod download
+RUN chmod 600 /root/.netrc && \
+    go env -w GOPRIVATE=git.xsenth.com GONOSUMDB=git.xsenth.com && \
+    go mod download && \
+    rm -f /root/.netrc
 
 # Copy source code
 COPY . .
