@@ -60,9 +60,22 @@ func fatalf(format string, args ...any) {
 func listConnectPackages(moduleDir string) ([]goListPkg, error) {
 	cmd := exec.Command("go", "list", "-json", "git.xsenth.com/neosenth/vihi-gen-go/...")
 	cmd.Dir = moduleDir
-	out, err := cmd.CombinedOutput()
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("go list failed: %w; output: %s", err, strings.TrimSpace(string(out)))
+		errOutput := strings.TrimSpace(stderr.String())
+		stdout := strings.TrimSpace(string(out))
+		if errOutput != "" && stdout != "" {
+			return nil, fmt.Errorf("go list failed: %w; stderr: %s; stdout: %s", err, errOutput, stdout)
+		}
+		if errOutput != "" {
+			return nil, fmt.Errorf("go list failed: %w; stderr: %s", err, errOutput)
+		}
+		if stdout != "" {
+			return nil, fmt.Errorf("go list failed: %w; stdout: %s", err, stdout)
+		}
+		return nil, fmt.Errorf("go list failed: %w", err)
 	}
 
 	dec := json.NewDecoder(bytes.NewReader(out))
