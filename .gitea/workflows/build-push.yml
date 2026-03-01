@@ -43,6 +43,8 @@ jobs:
       - name: Create .netrc for private repos
         run: |
           echo "machine git.xsenth.com login ${{ secrets.REPO_USER }} password ${{ secrets.REPO_PAT }}" > .netrc
+          echo "machine git.xsenth.com login ${{ secrets.REPO_USER }} password ${{ secrets.REPO_PAT }}" > ~/.netrc
+          chmod 600 ~/.netrc
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -51,6 +53,9 @@ jobs:
           cache: true
 
       - name: Verify generated static registry
+        env:
+          GOPRIVATE: git.xsenth.com
+          GONOSUMDB: git.xsenth.com
         run: make verify-registry
 
       - name: Docker metadata
