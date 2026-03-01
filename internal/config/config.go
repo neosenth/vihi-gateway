@@ -1,7 +1,6 @@
 package config
 
 import (
-	"fmt"
 	"log"
 	"os"
 	"sort"
@@ -15,6 +14,7 @@ import (
 type Config struct {
 	Port                  string
 	ServiceURLs           []string
+	ServiceURLByKey       map[string]string
 	UserServiceURL        string
 	PublicEndpoints       map[string]bool
 	EnableReflection      bool
@@ -43,8 +43,8 @@ func Load() (*Config, error) {
 		log.Println("No .env file found, relying on environment variables")
 	}
 
-	// Note: JWT validation is handled by user-service via RPC call
-	// Gateway does not need JWT_SECRET - it delegates all token validation
+	// Note: JWT validation is handled by user-service via RPC call.
+	// Gateway does not need JWT_SECRET - it delegates all token validation.
 
 	// Redis Configuration
 	redisMode := getEnv("REDIS_MODE", "standalone")
@@ -64,10 +64,16 @@ func Load() (*Config, error) {
 		corsOrigins = []string{"http://localhost:3000", "http://localhost:8080"}
 	}
 
+	serviceURLByKey := discoverServiceURLMap()
+	userServiceURL := serviceURLByKey["USER"]
+	if userServiceURL == "" {
+		userServiceURL = getEnv("SERVICE_URL_USER", "http://user-service:8001")
+	}
+
 	cfg := &Config{
 		Port:                  getEnv("PORT", "8080"),
 		EnableReflection:      getEnvBool("ENABLE_REFLECTION", true),
-		UserServiceURL:        getEnv("SERVICE_URL_USER", "http://user-service:8001"), // Default for k8s
+		UserServiceURL:        userServiceURL,
 		RedisMode:             redisMode,
 		RedisAddr:             getEnv("REDIS_ADDR", "localhost:6379"),
 		RedisSentinelAddrs:    filteredSentinelAddrs,
@@ -80,6 +86,7 @@ func Load() (*Config, error) {
 		ServiceWaitTimeout:    getEnvDuration("SERVICE_WAIT_TIMEOUT", 10*time.Minute),
 		EnableDebugLogging:    getEnvBool("ENABLE_DEBUG_LOGGING", false),
 		EnableRequestTiming:   getEnvBool("ENABLE_REQUEST_TIMING", true),
+		ServiceURLByKey:       serviceURLByKey,
 		// CORS
 		CORSAllowedOrigins:   corsOrigins,
 		CORSAllowCredentials: getEnvBool("CORS_ALLOW_CREDENTIALS", true),
@@ -87,46 +94,25 @@ func Load() (*Config, error) {
 		TrustProxy: getEnvBool("TRUST_PROXY", true),
 	}
 
-	// Auto-discover service URLs from environment variables with prefix SERVICE_URL_
-	cfg.ServiceURLs = discoverServiceURLs()
+	// Build service URL list from keyed SERVICE_URL_* map.
+	cfg.ServiceURLs = serviceURLValuesSorted(cfg.ServiceURLByKey)
 
-	// Validate that at least one service URL is provided
 	if len(cfg.ServiceURLs) == 0 {
-		return nil, fmt.Errorf("no service URLs configured: at least one SERVICE_URL_* environment variable is required (e.g., SERVICE_URL_USER=localhost:8081)")
+		log.Println("Warning: no SERVICE_URL_* configured; gateway will start with no routed services and reflection will expose none")
 	}
 
-	// Auto-discover public endpoints from environment variables with prefix PUBLIC_ENDPOINT_
-	// Falls back to default list if none configured
+	// Auto-discover public endpoints from environment variables with prefix PUBLIC_ENDPOINT_.
+	// Falls back to default list if none configured.
 	cfg.PublicEndpoints = discoverPublicEndpoints()
 
 	return cfg, nil
 }
 
-// discoverServiceURLs discovers all service URLs from environment variables
-// with the prefix "SERVICE_URL_". The suffix after the prefix can be anything
-// (it's ignored - only the URL value matters).
-//
-// ConnectRPC services run over HTTP/HTTPS, so URLs should use http:// or https:// schemes.
-// The http:// prefix is optional and will be added automatically if no scheme is present.
-// For example:
-//
-//	export SERVICE_URL_USER=localhost:8081          # http:// will be added automatically
-//	export SERVICE_URL_VIDEO=localhost:8082         # http:// will be added automatically
-//	export SERVICE_URL_FEED=localhost:8084         # http:// will be added automatically
-//	export SERVICE_URL_INTERACTION=localhost:8083    # http:// will be added automatically
-//
-// You can also use full URLs with explicit schemes:
-//
-//	export SERVICE_URL_USER=http://localhost:8081
-//	export SERVICE_URL_VIDEO=https://api.example.com:8082
-//
-// The gateway will automatically discover and proxy all services from these URLs
-// using gRPC reflection. Just add a new environment variable and restart the gateway.
-//
-// Returns a sorted slice of unique service URLs (duplicates are automatically removed).
-func discoverServiceURLs() []string {
+// discoverServiceURLMap discovers service URLs from environment variables with
+// prefix SERVICE_URL_ and returns a keyed map where key is the suffix (e.g. USER).
+func discoverServiceURLMap() map[string]string {
 	prefix := "SERVICE_URL_"
-	serviceURLs := make(map[string]bool)
+	serviceURLByKey := make(map[string]string)
 
 	// Iterate through all environment variables
 	for _, env := range os.Environ() {
@@ -138,23 +124,39 @@ func discoverServiceURLs() []string {
 		key := parts[0]
 		value := strings.TrimSpace(parts[1])
 
-		// Check if the key starts with our prefix
-		if strings.HasPrefix(key, prefix) {
-			if value != "" {
-				// Normalize URL: add http:// if no scheme is present
-				normalizedURL := normalizeServiceURL(value)
-				serviceURLs[normalizedURL] = true
-			}
+		if !strings.HasPrefix(key, prefix) {
+			continue
 		}
+		suffix := strings.TrimPrefix(key, prefix)
+		if suffix == "" || value == "" {
+			continue
+		}
+		serviceURLByKey[suffix] = normalizeServiceURL(value)
 	}
 
-	// Convert map to sorted slice for consistent ordering
-	result := make([]string, 0, len(serviceURLs))
-	for url := range serviceURLs {
+	return serviceURLByKey
+}
+
+func serviceURLValuesSorted(serviceURLByKey map[string]string) []string {
+	if len(serviceURLByKey) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(serviceURLByKey))
+	for key := range serviceURLByKey {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+
+	result := make([]string, 0, len(keys))
+	seen := make(map[string]bool, len(keys))
+	for _, key := range keys {
+		url := serviceURLByKey[key]
+		if url == "" || seen[url] {
+			continue
+		}
+		seen[url] = true
 		result = append(result, url)
 	}
-	sort.Strings(result)
-
 	return result
 }
 

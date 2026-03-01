@@ -44,6 +44,15 @@ jobs:
         run: |
           echo "machine git.xsenth.com login ${{ secrets.REPO_USER }} password ${{ secrets.REPO_PAT }}" > .netrc
 
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Verify generated static registry
+        run: make verify-registry
+
       - name: Docker metadata
         id: meta
         uses: docker/metadata-action@v5

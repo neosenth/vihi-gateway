@@ -6,6 +6,9 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"testing"
+
+	feedv1connect "git.xsenth.com/neosenth/vihi-gen-go/feed/v1/feedv1connect"
+	userv1connect "git.xsenth.com/neosenth/vihi-gen-go/user/v1/userv1connect"
 )
 
 func TestExtractServiceName(t *testing.T) {
@@ -59,13 +62,65 @@ func TestIsInternalService(t *testing.T) {
 }
 
 func TestNewGateway_EmptyURLs(t *testing.T) {
-	_, err := NewGateway(nil, false)
-	if err == nil {
-		t.Fatal("NewGateway(nil) expected error, got nil")
+	g, err := NewGateway(nil, false)
+	if err != nil {
+		t.Fatalf("NewGateway(nil) unexpected error: %v", err)
 	}
-	_, err = NewGateway([]string{}, false)
-	if err == nil {
-		t.Fatal("NewGateway([]) expected error, got nil")
+	if got := len(g.ServiceNames()); got != 0 {
+		t.Fatalf("NewGateway(nil) expected 0 services, got %d", got)
+	}
+	g, err = NewGateway(map[string]string{}, false)
+	if err != nil {
+		t.Fatalf("NewGateway(empty map) unexpected error: %v", err)
+	}
+	if got := len(g.ServiceNames()); got != 0 {
+		t.Fatalf("NewGateway(empty map) expected 0 services, got %d", got)
+	}
+}
+
+func TestNewGateway_PartialRoutingConfiguredOnly(t *testing.T) {
+	g, err := NewGateway(map[string]string{
+		"USER": "http://user-service:8001",
+	}, false)
+	if err != nil {
+		t.Fatalf("NewGateway(partial) unexpected error: %v", err)
+	}
+
+	names := g.ServiceNames()
+	if len(names) != 1 || names[0] != userv1connect.UserServiceName {
+		t.Fatalf("expected only %s in routed services, got %v", userv1connect.UserServiceName, names)
+	}
+
+	// Unconfigured service should not be routable.
+	handler := g.Handler()
+	req := httptest.NewRequest(http.MethodPost, "/feed.v1.FeedService/GetForYouFeed", nil)
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for unconfigured feed service, got %d", rr.Code)
+	}
+}
+
+func TestNewGateway_FeedMLRouteOnlyWhenConfigured(t *testing.T) {
+	g, err := NewGateway(map[string]string{
+		"FEED": "http://feed-service:8007",
+	}, false)
+	if err != nil {
+		t.Fatalf("NewGateway(feed only) unexpected error: %v", err)
+	}
+	if _, ok := g.serviceToURL[feedv1connect.FeedMLServiceName]; ok {
+		t.Fatalf("did not expect %s to be routed without FEED_ML", feedv1connect.FeedMLServiceName)
+	}
+
+	g, err = NewGateway(map[string]string{
+		"FEED":    "http://feed-service:8007",
+		"FEED_ML": "http://feed-ml:50051",
+	}, false)
+	if err != nil {
+		t.Fatalf("NewGateway(feed+feedml) unexpected error: %v", err)
+	}
+	if got, ok := g.serviceToURL[feedv1connect.FeedMLServiceName]; !ok || got != "http://feed-ml:50051" {
+		t.Fatalf("expected %s route to feed-ml, got %q (exists=%v)", feedv1connect.FeedMLServiceName, got, ok)
 	}
 }
 

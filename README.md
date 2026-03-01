@@ -1,15 +1,15 @@
 # API Gateway
 
-The API Gateway is a dynamic, protocol-aware gateway built with ConnectRPC Vanguard. It automatically discovers services via gRPC reflection and provides authentication and rate limiting for all backend services.
+The API Gateway is a protocol-aware gateway built with ConnectRPC Vanguard. It uses a static, compile-time service registry from `vihi-gen-go` and provides authentication and rate limiting for all backend services.
 
 ## Features
 
-- **Dynamic Service Discovery**: Automatically discovers services via gRPC reflection - no code changes needed when adding new services
+- **Generated Static Registry**: Builds compile-time service definitions from `vihi-gen-go` connect packages
 - **Protocol Transcoding**: Supports REST, Connect, gRPC, and gRPC-Web protocols
 - **Authentication & Authorization**: Validates JWT tokens via User Service, with configurable public endpoints
 - **Rate Limiting**: Per-user and per-IP rate limiting using Redis
 - **Request Routing**: Routes requests to appropriate microservices using Vanguard transcoder
-- **Liveness & Readiness**: `/health` (liveness) and `/ready` (readiness; requires discovered services and at least one reachable backend)
+- **Liveness & Readiness**: `/health` (liveness) and `/ready` (readiness; requires at least one configured/routed service and one reachable backend)
 - **CORS Support**: Handles cross-origin requests
 - **Internal services**: Services whose name starts with `Internal` (e.g. `InternalVideoService`) are not discovered for routing and are excluded from gateway reflection (symbol lookups return NotFound)
 
@@ -23,7 +23,7 @@ Gateway (Port 8080)
     ├─ Authentication Middleware (checks public endpoints)
     ├─ Rate Limiting Middleware
     └─ Vanguard Transcoder
-        ├─ Dynamic Service Discovery (via Reflection)
+        ├─ Static Service Registry (vihi-gen-go)
         └─ Protocol Transcoding
     ↓
 Backend Services (User Service, Video Service, etc.)
@@ -40,11 +40,12 @@ cp env.example .env
 
 ### Environment Variables
 
-#### Required
-- **SERVICE_URL_***: Backend service URLs (at least one required)
+#### Service Routing
+- **SERVICE_URL_***: Backend service URLs for static registry entries
   - Format: `SERVICE_URL_USER=localhost:8081` (http:// prefix optional)
-  - Multiple services: `SERVICE_URL_VIDEO=localhost:8082`, `SERVICE_URL_FEED=localhost:8084`, etc.
-  - The gateway automatically discovers all services from these URLs using reflection
+  - Known keys include: `USER`, `VIDEO`, `INTERACTION`, `CHAT`, `SEARCH`, `FEED`, `FEED_ML`, `NOTIFICATION`, `JOB`, `AI`
+  - Only configured keys are routed and exposed via gateway reflection
+  - If no service URLs are configured, gateway starts but `/ready` remains not ready
 
 #### Optional
 - `PORT`: Gateway port (default: 8080)
@@ -80,20 +81,7 @@ RATE_LIMIT_PER_HOUR=1000
 
 ### Prerequisites
 
-1. **Backend services must have reflection enabled**:
-   - Services need HTTP/2 (h2c) support for reflection
-   - Add to service's `main.go`:
-     ```go
-     import (
-         "golang.org/x/net/http2"
-         "golang.org/x/net/http2/h2c"
-     )
-     
-     // Wrap handler with h2c
-     h = h2c.NewHandler(h, &http2.Server{})
-     ```
-
-2. **Redis** (for rate limiting):
+1. **Redis** (for rate limiting):
    ```bash
    docker-compose up -d redis
    ```
@@ -107,8 +95,8 @@ go run cmd/server/main.go
 
 The gateway will:
 1. Load configuration from `.env` file
-2. Discover all services from `SERVICE_URL_*` environment variables
-3. Initialize Vanguard transcoder with discovered services
+2. Build active service routing from `vihi-gen-go` service catalog + configured `SERVICE_URL_*`
+3. Initialize Vanguard transcoder with registered services
 4. Start listening on the configured port
 
 ## Public Endpoints
@@ -120,7 +108,7 @@ The following endpoints don't require authentication (configured in `internal/co
 - `/user.v1.UserService/SendOTP`
 - `/user.v1.UserService/VerifyOTP`
 - `/health` — liveness
-- `/ready` — readiness (200 only when services are discovered and at least one backend is reachable)
+- `/ready` — readiness (200 only when at least one service is routed and one backend is reachable)
 
 All other endpoints require a valid JWT token in the `Authorization: Bearer <token>` header.
 
@@ -137,21 +125,16 @@ var PublicEndpoints = []string{
 }
 ```
 
-## Adding New Services
+## Zero-Code Onboarding for New Services
 
-To add a new service (e.g., video-service):
+When a new public service is added to proto definitions, gateway onboarding requires no manual registry code changes.
 
-1. **Ensure the service has reflection enabled** (see Prerequisites above)
+1. Update proto and publish/update `vihi-gen-go`.
+2. Run `make update-sdk` (or `make generate-registry`) in `vihi-gateway`.
+3. Set corresponding `SERVICE_URL_<KEY>` in gateway environment/deployment.
+4. Restart gateway.
 
-2. **Add environment variable**:
-   ```bash
-   # In .env file
-   SERVICE_URL_VIDEO=localhost:8082
-   ```
-
-3. **Restart the gateway** - it will automatically discover and proxy the new service!
-
-No code changes needed. The gateway uses dynamic reflection to discover all services.
+`make update-sdk` refreshes `vihi-gen-go` and regenerates `internal/gateway/static_registry_gen.go` automatically.
 
 ## API Usage
 
@@ -204,7 +187,7 @@ curl -X POST http://localhost:8080/user.v1.UserService/GetUser \
    # Liveness
    curl http://localhost:8080/health
    
-   # Readiness (200 when gateway has discovered services and a backend is reachable)
+   # Readiness (200 when gateway has routed services and a backend is reachable)
    curl http://localhost:8080/ready
    
    # Authenticate (public)
@@ -242,18 +225,10 @@ The gateway includes rate limit information in response headers:
 
 ## Troubleshooting
 
-### "no service URLs configured" error
-- Ensure at least one `SERVICE_URL_*` environment variable is set
-- Check that `.env` file exists and is loaded correctly
-
-### "HTTP Version Not Supported" error
-- Backend service needs HTTP/2 (h2c) support for reflection
-- See Prerequisites section above
-
-### "no services discovered" error
-- Verify backend service has reflection enabled (`ENABLE_REFLECTION=true`)
-- Check backend service is running and accessible
-- Ensure backend service has h2c handler configured
+### "service not found" for expected RPC
+- Ensure the corresponding `SERVICE_URL_*` is configured (for example `SERVICE_URL_FEED_ML` for `feed.v1.FeedMLService`)
+- Run `make update-sdk` if a new service was recently added to `vihi-gen-go`
+- Restart gateway after env changes so active routing and reflection map is rebuilt
 
 ### Authentication not working
 - Verify `JWT_SECRET` matches the secret used by user-service

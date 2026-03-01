@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"context"
 	"crypto/tls"
 	"fmt"
 	"io"
@@ -10,15 +9,11 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"sort"
 	"strings"
-	"time"
 
-	"connectrpc.com/connect"
 	"connectrpc.com/grpcreflect"
 	"golang.org/x/net/http2"
-	"google.golang.org/protobuf/reflect/protodesc"
-	"google.golang.org/protobuf/reflect/protoreflect"
-	"google.golang.org/protobuf/reflect/protoregistry"
 )
 
 // noErrorStreamBody wraps a request body and treats HTTP/2 "stream error: ... NO_ERROR"
@@ -46,22 +41,15 @@ func isStreamNoError(err error) bool {
 
 // Gateway manages service discovery and reverse proxying to backends
 type Gateway struct {
-	httpClient      connect.HTTPClient
-	serviceNames    []string                          // List of all discovered service names
-	serviceDescs    []protoreflect.ServiceDescriptor  // List of all service descriptors
-	fileDescriptors []protoreflect.FileDescriptor     // List of all file descriptors for reflection
-	serviceToURL    map[string]string                 // Maps service name to backend URL
-	proxies         map[string]*httputil.ReverseProxy // Reverse proxy per backend URL
-	debugLogging    bool                              // Enable detailed debug logging
+	serviceNames []string                          // List of registered service names
+	serviceToURL map[string]string                 // Maps service name to backend URL
+	proxies      map[string]*httputil.ReverseProxy // Reverse proxy per backend URL
+	debugLogging bool                              // Enable detailed debug logging
 }
 
-// NewGateway creates a new gateway with dynamic service discovery from multiple backends
-// serviceURLs is a slice of backend service URLs to discover services from
-func NewGateway(serviceURLs []string, debugLogging bool) (*Gateway, error) {
-	if len(serviceURLs) == 0 {
-		return nil, fmt.Errorf("no service URLs provided")
-	}
-
+// NewGateway creates a new gateway with static service registration.
+// serviceURLByKey should contain SERVICE_URL_* values keyed by suffix (e.g. USER, AI).
+func NewGateway(serviceURLByKey map[string]string, debugLogging bool) (*Gateway, error) {
 	// Create HTTP/2 transport for backend connections
 	transport := &http2.Transport{
 		AllowHTTP: true,
@@ -70,138 +58,57 @@ func NewGateway(serviceURLs []string, debugLogging bool) (*Gateway, error) {
 		},
 	}
 
-	// No Timeout on client so ReverseProxy can keep streaming (bidi) connections open.
-	// Without this, MessageStream and other long-lived streams would close after 30s.
-	httpClient := &http.Client{
-		Transport: transport,
-	}
-
-	var allServiceNames []string
-	var allServiceDescs []protoreflect.ServiceDescriptor
-	var allFileDescs []protoreflect.FileDescriptor
+	var serviceNames []string
 	serviceToURL := make(map[string]string)
 	proxies := make(map[string]*httputil.ReverseProxy)
-	seenFiles := make(map[string]bool)
-	registeredFiles := make(map[string]bool)
 
-	// Discover services from each backend URL
-	for _, serviceURL := range serviceURLs {
-		log.Printf("Discovering services from: %s", serviceURL)
+	routes := StaticServiceRoutes()
+	activeServiceNames := make([]string, 0, len(routes))
+	skippedServices := make([]string, 0)
+	configuredServiceCount := 0
 
-		// Create reflection client using Connect protocol
-		reflectClient := grpcreflect.NewClient(httpClient, serviceURL)
-
-		// Discover services using reflection
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		stream := reflectClient.NewStream(ctx)
-
-		// List all services from this backend
-		services, err := stream.ListServices()
-		if err != nil {
-			if err.Error() == "unknown: HTTP status 505 HTTP Version Not Supported" {
-				log.Printf("ERROR: Reflection endpoint at %s requires HTTP/2 support.", serviceURL)
-				log.Printf("The backend service needs to be configured with h2c (HTTP/2 Cleartext).")
-			}
-			log.Printf("Warning: Failed to list services from %s: %v", serviceURL, err)
-			stream.Close()
-			cancel()
+	for _, route := range routes {
+		serviceURL := strings.TrimSpace(serviceURLByKey[route.EnvKey])
+		if serviceURL == "" {
+			skippedServices = append(skippedServices, route.ServiceName+" (missing SERVICE_URL_"+route.EnvKey+")")
 			continue
 		}
+		configuredServiceCount++
 
-		log.Printf("Discovered %d service(s) from %s", len(services), serviceURL)
+		serviceToURL[route.ServiceName] = serviceURL
+		serviceNames = append(serviceNames, route.ServiceName)
+		activeServiceNames = append(activeServiceNames, route.ServiceName)
 
-		// Create reverse proxy for this backend (if not already created)
 		if _, exists := proxies[serviceURL]; !exists {
 			proxy, err := createReverseProxy(serviceURL, transport)
 			if err != nil {
-				log.Printf("Warning: Failed to create proxy for %s: %v", serviceURL, err)
-				stream.Close()
-				cancel()
-				continue
+				return nil, fmt.Errorf("failed to create proxy for %s (%s): %w", route.ServiceName, serviceURL, err)
 			}
 			proxies[serviceURL] = proxy
 		}
-
-		// For each service, record the mapping
-		for _, serviceName := range services {
-			serviceNameStr := string(serviceName)
-
-			// Automatic filtering: Ignore any service starting with "Internal"
-			// This matches services like "video.v1.InternalVideoService"
-			if isInternalService(serviceNameStr) {
-				log.Printf("Security: Ignoring internal service from gateway and reflection: %s", serviceNameStr)
-				continue
-			}
-
-			// Map service to backend URL
-			serviceToURL[serviceNameStr] = serviceURL
-			allServiceNames = append(allServiceNames, serviceNameStr)
-
-			// Get file descriptor for reflection
-			files, err := stream.FileContainingSymbol(serviceName)
-			if err != nil {
-				log.Printf("Warning: Failed to get file for service %s: %v", serviceName, err)
-				continue
-			}
-
-			if len(files) == 0 {
-				continue
-			}
-
-			// Create resolver for dependencies
-			resolver := &reflectionResolver{stream: stream}
-
-			// Parse file descriptor
-			fileDesc, err := protodesc.NewFile(files[0], resolver)
-			if err != nil {
-				log.Printf("Warning: Failed to parse file descriptor for %s: %v", serviceName, err)
-				continue
-			}
-
-			// Find service descriptor
-			var serviceDesc protoreflect.ServiceDescriptor
-			fileServices := fileDesc.Services()
-			for i := 0; i < fileServices.Len(); i++ {
-				svc := fileServices.Get(i)
-				if string(svc.FullName()) == serviceNameStr {
-					serviceDesc = svc
-					break
-				}
-			}
-
-			if serviceDesc != nil {
-				allServiceDescs = append(allServiceDescs, serviceDesc)
-			}
-
-			// Store file descriptor for reflection
-			filePath := string(fileDesc.Path())
-			if !seenFiles[filePath] {
-				seenFiles[filePath] = true
-				allFileDescs = append(allFileDescs, fileDesc)
-				registerFileDescriptor(fileDesc, registeredFiles)
-			}
-
-			log.Printf("Registered service: %s -> %s", serviceName, serviceURL)
-		}
-
-		stream.Close()
-		cancel()
 	}
 
-	if len(allServiceNames) == 0 {
-		return nil, fmt.Errorf("no services discovered from any backend (checked %d backend(s))", len(serviceURLs))
+	sort.Strings(activeServiceNames)
+	sort.Strings(skippedServices)
+	log.Printf(
+		"Gateway static catalog: total=%d configured=%d active=%d skipped=%d",
+		len(routes),
+		configuredServiceCount,
+		len(serviceNames),
+		len(skippedServices),
+	)
+	if len(activeServiceNames) > 0 {
+		log.Printf("Gateway active services: %s", strings.Join(activeServiceNames, ", "))
 	}
-
-	log.Printf("Total: Discovered %d service(s) from %d backend(s)", len(allServiceNames), len(serviceURLs))
+	if len(skippedServices) > 0 {
+		log.Printf("Gateway skipped services: %s", strings.Join(skippedServices, ", "))
+	}
 
 	return &Gateway{
-		httpClient:      httpClient,
-		serviceNames:    allServiceNames,
-		serviceDescs:    allServiceDescs,
-		fileDescriptors: allFileDescs,
-		serviceToURL:    serviceToURL,
-		proxies:         proxies,
-		debugLogging:    debugLogging,
+		serviceNames: serviceNames,
+		serviceToURL: serviceToURL,
+		proxies:      proxies,
+		debugLogging: debugLogging,
 	}, nil
 }
 
@@ -372,85 +279,4 @@ func (g *Gateway) ReflectionHandler() (string, http.Handler) {
 func (g *Gateway) ReflectionHandlerV1Alpha() (string, http.Handler) {
 	reflector := NewFilteredReflector(g.serviceNames)
 	return grpcreflect.NewHandlerV1Alpha(reflector)
-}
-
-// registerFileDescriptor recursively registers a file descriptor and all its dependencies
-func registerFileDescriptor(fd protoreflect.FileDescriptor, registered map[string]bool) {
-	path := string(fd.Path())
-	if registered[path] {
-		return
-	}
-
-	// First register all imports/dependencies
-	imports := fd.Imports()
-	for i := 0; i < imports.Len(); i++ {
-		imp := imports.Get(i)
-		registerFileDescriptor(imp, registered)
-	}
-
-	// Then register this file
-	if err := protoregistry.GlobalFiles.RegisterFile(fd); err == nil {
-		registered[path] = true
-	} else {
-		// File might already be registered
-		registered[path] = true
-	}
-}
-
-// reflectionResolver implements protodesc.Resolver to resolve proto file imports
-type reflectionResolver struct {
-	stream *grpcreflect.ClientStream
-}
-
-func (r *reflectionResolver) FindFileByPath(path string) (protoreflect.FileDescriptor, error) {
-	files, err := r.stream.FileByFilename(path)
-	if err != nil {
-		return nil, err
-	}
-	if len(files) == 0 {
-		return nil, fmt.Errorf("file not found: %s", path)
-	}
-
-	resolver := &reflectionResolver{stream: r.stream}
-	return protodesc.NewFile(files[0], resolver)
-}
-
-func (r *reflectionResolver) FindDescriptorByName(name protoreflect.FullName) (protoreflect.Descriptor, error) {
-	files, err := r.stream.FileContainingSymbol(name)
-	if err != nil {
-		return nil, err
-	}
-	if len(files) == 0 {
-		return nil, fmt.Errorf("symbol not found: %s", name)
-	}
-
-	resolver := &reflectionResolver{stream: r.stream}
-	fileDesc, err := protodesc.NewFile(files[0], resolver)
-	if err != nil {
-		return nil, err
-	}
-
-	// Search through messages, enums, services
-	for i := 0; i < fileDesc.Messages().Len(); i++ {
-		msg := fileDesc.Messages().Get(i)
-		if msg.FullName() == name {
-			return msg, nil
-		}
-	}
-
-	for i := 0; i < fileDesc.Enums().Len(); i++ {
-		enum := fileDesc.Enums().Get(i)
-		if enum.FullName() == name {
-			return enum, nil
-		}
-	}
-
-	for i := 0; i < fileDesc.Services().Len(); i++ {
-		svc := fileDesc.Services().Get(i)
-		if svc.FullName() == name {
-			return svc, nil
-		}
-	}
-
-	return nil, fmt.Errorf("descriptor not found: %s", name)
 }

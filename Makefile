@@ -3,7 +3,7 @@ BINARY_NAME=gateway
 MAIN_PATH=cmd/server/main.go
 SDK_MODULE=git.xsenth.com/neosenth/vihi-gen-go
 
-.PHONY: all build run tidy clean help test dev tag tag-patch tag-minor tag-major
+.PHONY: all build run generate-registry verify-registry update-sdk update-and-run tidy clean help test dev tag tag-patch tag-minor tag-major
 
 # Default target: build the binary
 all: build
@@ -24,6 +24,31 @@ dev: ## Run with hot reload (requires air: go install github.com/air-verse/air@l
 		echo "Falling back to regular run..."; \
 		$(MAKE) run; \
 	fi
+
+generate-registry: ## Regenerate static service registry from vihi-gen-go
+	@echo "Generating gateway static registry..."
+	go run ./tools/registrygen
+	@echo "Registry generated successfully."
+
+verify-registry: ## Fail if generated registry is stale
+	@echo "Verifying generated gateway static registry..."
+	go run ./tools/registrygen
+	@git diff --quiet -- internal/gateway/static_registry_gen.go || ( \
+		echo "ERROR: internal/gateway/static_registry_gen.go is stale."; \
+		echo "Run 'make generate-registry' (or 'make update-sdk') and commit the result."; \
+		git --no-pager diff -- internal/gateway/static_registry_gen.go; \
+		exit 1 \
+	)
+	@echo "Registry is up to date."
+
+update-sdk: ## Update the VIHI Gen-Go SDK to the latest version
+	@echo "Updating SDK $(SDK_MODULE)..."
+	go get -u $(SDK_MODULE)
+	go mod tidy
+	$(MAKE) generate-registry
+	@echo "SDK updated successfully."
+
+update-and-run: update-sdk run ## Update the SDK and then run the service
 
 tidy: ## Tidy go modules
 	go mod tidy
@@ -90,7 +115,7 @@ help: ## Show this help message
 	@echo "Usage: make [target]"
 	@echo ""
 	@echo "Build & Run:"
-	@grep -E '^(build|run|dev|update-sdk|update-and-run|tidy|clean|test):.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
+	@grep -E '^(build|run|dev|generate-registry|verify-registry|update-sdk|update-and-run|tidy|clean|test):.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
 	@echo ""
 	@echo "Code Quality:"
 	@grep -E '^(lint|fmt|vet):.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
@@ -105,6 +130,8 @@ help: ## Show this help message
 	@echo "  make build              # Build the gateway binary"
 	@echo "  make run                # Run the gateway"
 	@echo "  make dev                # Run with hot reload"
+	@echo "  make generate-registry  # Regenerate static routes from SDK"
+	@echo "  make verify-registry    # Ensure generated routes are current"
 	@echo "  make update-sdk         # Update proto SDK"
 	@echo "  make env-setup          # Create .env from example"
 

@@ -71,19 +71,22 @@ func main() {
 	// We use the explicitly configured UserServiceURL to avoid issues with service discovery sorting
 	userServiceClient := client.NewUserServiceClient(cfg.UserServiceURL)
 
-	// Wait for dependent services to be ready
-	// This prevents the gateway from starting before its backends are available,
-	// which is critical for the "wait on boot" requirement.
-	if err := health.WaitForServices(cfg.ServiceURLs, cfg.ServiceWaitTimeout); err != nil {
-		log.Fatalf("Failed to wait for services: %v", err)
+	// Wait for configured dependent services to be ready.
+	// When no service URL is configured, boot is still allowed.
+	if len(cfg.ServiceURLs) > 0 {
+		if err := health.WaitForServices(cfg.ServiceURLs, cfg.ServiceWaitTimeout); err != nil {
+			log.Fatalf("Failed to wait for services: %v", err)
+		}
+	} else {
+		log.Println("No SERVICE_URL_* configured; skipping backend readiness wait")
 	}
 
-	// Initialize Vanguard gateway with dynamic service discovery from all configured services
-	log.Printf("Initializing Vanguard gateway with service discovery from %d backend(s)...", len(cfg.ServiceURLs))
+	// Initialize Vanguard gateway with static service registry mapped to configured backends.
+	log.Printf("Initializing Vanguard gateway with static service registry against %d backend(s)...", len(cfg.ServiceURLs))
 	if len(cfg.ServiceURLs) > 0 {
 		log.Printf("Service URLs: %v", cfg.ServiceURLs)
 	}
-	vanguardGateway, err := gateway.NewGateway(cfg.ServiceURLs, cfg.EnableDebugLogging)
+	vanguardGateway, err := gateway.NewGateway(cfg.ServiceURLByKey, cfg.EnableDebugLogging)
 	if err != nil {
 		log.Fatalf("Failed to initialize Vanguard gateway: %v", err)
 	}
