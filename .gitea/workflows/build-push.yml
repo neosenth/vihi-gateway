@@ -88,7 +88,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /data/cache /data/cache/buildx /data/cache/buildx-new
-          chmod 700 /data/cache /data/cache/buildx /data/cache/buildx-new || true
+          ls -ld /data/cache /data/cache/buildx /data/cache/buildx-new || true
 
           if [ -f /data/cache/buildx/index.json ]; then
             echo "cache_from=type=local,src=/data/cache/buildx" >> "$GITHUB_OUTPUT"
