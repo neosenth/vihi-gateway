@@ -90,7 +90,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cache_new_dir="/cache/buildx/shared-new-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          run_id="${GITHUB_RUN_ID:-$(date +%s)}"
+          run_attempt="${GITHUB_RUN_ATTEMPT:-1}"
+          cache_new_dir="/cache/buildx/shared-new-${run_id}-${run_attempt}"
           mkdir -p /cache/buildx "${BUILDX_CACHE_DIR}" "${cache_new_dir}"
           echo "cache_new_dir=${cache_new_dir}" >> "$GITHUB_OUTPUT"
           echo "cache_to=type=local,dest=${cache_new_dir},mode=max" >> "$GITHUB_OUTPUT"
