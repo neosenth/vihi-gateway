@@ -109,6 +109,20 @@ jobs:
           cache-from: ${{ steps.buildx-cache.outputs.cache_from }}
           cache-to: type=local,dest=/data/cache/buildx-new,mode=max
 
+      - name: Debug buildx cache export
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Buildx builders:"
+          docker buildx ls || true
+          echo "Buildx-new listing:"
+          ls -la /data/cache/buildx-new || true
+          echo "Buildx listing:"
+          ls -la /data/cache/buildx || true
+          echo "Index checks:"
+          stat /data/cache/buildx-new/index.json || true
+          stat /data/cache/buildx/index.json || true
+
       # Rotate cache to prevent indefinite growth
       # https://github.com/docker/build-push-action/issues/252
       - name: Rotate build cache
