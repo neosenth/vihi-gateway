@@ -132,12 +132,8 @@ jobs:
         run: |
           set -euo pipefail
           if [ -f "${BUILDX_CACHE_NEW_DIR}/index.json" ]; then
-            rm -rf "${BUILDX_CACHE_DIR}-old"
-            if [ -d "${BUILDX_CACHE_DIR}" ]; then
-              mv "${BUILDX_CACHE_DIR}" "${BUILDX_CACHE_DIR}-old"
-            fi
+            rm -rf "${BUILDX_CACHE_DIR}"
             mv "${BUILDX_CACHE_NEW_DIR}" "${BUILDX_CACHE_DIR}"
-            rm -rf "${BUILDX_CACHE_DIR}-old"
             echo "Rotated local buildx cache."
           else
             echo "No valid exported cache found at ${BUILDX_CACHE_NEW_DIR}/index.json; keeping previous cache."
