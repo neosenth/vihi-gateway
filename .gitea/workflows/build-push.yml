@@ -4,6 +4,8 @@ env:
   DOCKER_REGISTRY: cr.xsenth.com
   DOCKER_IMAGE: cr.xsenth.com/neosenth/vihi-gateway
   DOCKER_CACHE: cr.xsenth.com/neosenth/cache:vihi-gateway
+  BUILDX_CACHE_DIR: /cache/buildx/vihi-gateway
+  BUILDX_CACHE_NEW_DIR: /cache/buildx/vihi-gateway-new
 
 on:
   push:
@@ -87,11 +89,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p /data/cache /data/cache/buildx /data/cache/buildx-new
-          ls -ld /data/cache /data/cache/buildx /data/cache/buildx-new || true
+          mkdir -p "${BUILDX_CACHE_DIR}" "${BUILDX_CACHE_NEW_DIR}"
+          ls -ld /cache /cache/buildx "${BUILDX_CACHE_DIR}" "${BUILDX_CACHE_NEW_DIR}" || true
 
-          if [ -f /data/cache/buildx/index.json ]; then
-            echo "cache_from=type=local,src=/data/cache/buildx" >> "$GITHUB_OUTPUT"
+          if [ -f "${BUILDX_CACHE_DIR}/index.json" ]; then
+            echo "cache_from=type=local,src=${BUILDX_CACHE_DIR}" >> "$GITHUB_OUTPUT"
             echo "Using existing local buildx cache."
           else
             echo "cache_from=" >> "$GITHUB_OUTPUT"
@@ -107,7 +109,7 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: ${{ steps.buildx-cache.outputs.cache_from }}
-          cache-to: type=local,dest=/data/cache/buildx-new,mode=max
+          cache-to: type=local,dest=${{ env.BUILDX_CACHE_NEW_DIR }},mode=max
 
       - name: Debug buildx cache export
         shell: bash
@@ -116,12 +118,12 @@ jobs:
           echo "Buildx builders:"
           docker buildx ls || true
           echo "Buildx-new listing:"
-          ls -la /data/cache/buildx-new || true
+          ls -la "${BUILDX_CACHE_NEW_DIR}" || true
           echo "Buildx listing:"
-          ls -la /data/cache/buildx || true
+          ls -la "${BUILDX_CACHE_DIR}" || true
           echo "Index checks:"
-          stat /data/cache/buildx-new/index.json || true
-          stat /data/cache/buildx/index.json || true
+          stat "${BUILDX_CACHE_NEW_DIR}/index.json" || true
+          stat "${BUILDX_CACHE_DIR}/index.json" || true
 
       # Rotate cache to prevent indefinite growth
       # https://github.com/docker/build-push-action/issues/252
@@ -129,17 +131,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [ -f /data/cache/buildx-new/index.json ]; then
-            rm -rf /data/cache/buildx-old
-            if [ -d /data/cache/buildx ]; then
-              mv /data/cache/buildx /data/cache/buildx-old
+          if [ -f "${BUILDX_CACHE_NEW_DIR}/index.json" ]; then
+            rm -rf "${BUILDX_CACHE_DIR}-old"
+            if [ -d "${BUILDX_CACHE_DIR}" ]; then
+              mv "${BUILDX_CACHE_DIR}" "${BUILDX_CACHE_DIR}-old"
             fi
-            mv /data/cache/buildx-new /data/cache/buildx
-            rm -rf /data/cache/buildx-old
+            mv "${BUILDX_CACHE_NEW_DIR}" "${BUILDX_CACHE_DIR}"
+            rm -rf "${BUILDX_CACHE_DIR}-old"
             echo "Rotated local buildx cache."
           else
-            echo "No valid exported cache found at /data/cache/buildx-new/index.json; keeping previous cache."
-            rm -rf /data/cache/buildx-new
+            echo "No valid exported cache found at ${BUILDX_CACHE_NEW_DIR}/index.json; keeping previous cache."
+            rm -rf "${BUILDX_CACHE_NEW_DIR}"
           fi
 
       - name: Image info
