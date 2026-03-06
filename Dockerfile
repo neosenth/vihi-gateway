@@ -1,5 +1,5 @@
 # Build stage
-FROM cr.xsenth.com/library/golang:1.25.6-alpine3.23 AS builder
+FROM golang:1.25.6-alpine3.23 AS builder
 
 # Install git and ca-certificates (needed for fetching dependencies)
 RUN apk add --no-cache git ca-certificates tzdata
@@ -24,7 +24,7 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /app/bin/vihi-gateway ./cmd/server
 
 # Final stage
-FROM cr.xsenth.com/library/alpine:3.23
+FROM alpine:3.23
 
 # Install ca-certificates for HTTPS requests
 RUN apk --no-cache add ca-certificates tzdata

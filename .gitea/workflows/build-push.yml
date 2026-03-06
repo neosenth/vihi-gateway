@@ -1,9 +1,9 @@
 name: Build and Push
 
 env:
-  DOCKER_REGISTRY: cr.xsenth.com
-  DOCKER_IMAGE: cr.xsenth.com/neosenth/vihi-gateway
-  DOCKER_CACHE: cr.xsenth.com/neosenth/cache:vihi-gateway
+  DOCKER_REGISTRY: docker.io
+  DOCKER_IMAGE: neosenth/vihi-gateway
+  DOCKER_CACHE: neosenth/cache:vihi-gateway
   BUILDX_CACHE_DIR: /cache/buildx/shared
   BUILDX_CACHE_LOCK: /cache/buildx/shared.lock
   BUILDX_CACHE_LOCK_TIMEOUT: "180"
