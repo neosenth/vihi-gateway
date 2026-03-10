@@ -41,15 +41,16 @@ func isStreamNoError(err error) bool {
 
 // Gateway manages service discovery and reverse proxying to backends
 type Gateway struct {
-	serviceNames []string                          // List of registered service names
-	serviceToURL map[string]string                 // Maps service name to backend URL
-	proxies      map[string]*httputil.ReverseProxy // Reverse proxy per backend URL
-	debugLogging bool                              // Enable detailed debug logging
+	serviceNames             []string                          // List of registered service names
+	serviceToURL             map[string]string                 // Maps service name to backend URL
+	proxies                  map[string]*httputil.ReverseProxy // Reverse proxy per backend URL
+	debugLogging             bool                              // Enable detailed debug logging
+	allowedInternalEndpoints map[string]bool
 }
 
 // NewGateway creates a new gateway with static service registration.
 // serviceURLByKey should contain SERVICE_URL_* values keyed by suffix (e.g. USER, AI).
-func NewGateway(serviceURLByKey map[string]string, debugLogging bool) (*Gateway, error) {
+func NewGateway(serviceURLByKey map[string]string, debugLogging bool, allowedInternalEndpoints map[string]bool) (*Gateway, error) {
 	// Create HTTP/2 transport for backend connections
 	transport := &http2.Transport{
 		AllowHTTP: true,
@@ -104,11 +105,29 @@ func NewGateway(serviceURLByKey map[string]string, debugLogging bool) (*Gateway,
 		log.Printf("Gateway skipped services: %s", strings.Join(skippedServices, ", "))
 	}
 
+	// Allowlisted internal endpoints are intentionally routable for machine callbacks.
+	// They are never added to reflection-discovered serviceNames.
+	for endpoint := range allowedInternalEndpoints {
+		internalService := extractServiceName(endpoint)
+		if internalService == "" || !isInternalService(internalService) {
+			continue
+		}
+		if _, exists := serviceToURL[internalService]; exists {
+			continue
+		}
+
+		publicService := strings.Replace(internalService, ".Internal", ".", 1)
+		if backendURL, ok := serviceToURL[publicService]; ok {
+			serviceToURL[internalService] = backendURL
+		}
+	}
+
 	return &Gateway{
-		serviceNames: serviceNames,
-		serviceToURL: serviceToURL,
-		proxies:      proxies,
-		debugLogging: debugLogging,
+		serviceNames:             serviceNames,
+		serviceToURL:             serviceToURL,
+		proxies:                  proxies,
+		debugLogging:             debugLogging,
+		allowedInternalEndpoints: allowedInternalEndpoints,
 	}, nil
 }
 
@@ -187,7 +206,7 @@ func (g *Gateway) Handler() http.Handler {
 		path := r.URL.Path
 
 		// Check if this is an internal-only endpoint
-		if g.isInternalEndpoint(path) {
+		if g.isInternalEndpoint(path) && !g.isAllowedInternalEndpoint(path) {
 			http.Error(w, "endpoint not available", http.StatusNotFound)
 			return
 		}
@@ -219,6 +238,18 @@ func (g *Gateway) Handler() http.Handler {
 		}
 		proxy.ServeHTTP(w, r)
 	})
+}
+
+func (g *Gateway) isAllowedInternalEndpoint(path string) bool {
+	path = strings.TrimSuffix(path, "/")
+
+	if g.allowedInternalEndpoints[path] {
+		return true
+	}
+	if !strings.HasPrefix(path, "/") && g.allowedInternalEndpoints["/"+path] {
+		return true
+	}
+	return false
 }
 
 // isInternalEndpoint checks if a path matches any internal endpoint

@@ -1,0 +1,92 @@
+package middleware
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+	"vihi-gateway/internal/config"
+)
+
+func TestAuthenticate_MachineEndpoint_WithValidServiceToken(t *testing.T) {
+	cfg := &config.Config{
+		ServiceJWTSecret:   "test-secret",
+		ServiceJWTIssuer:   "issuer-a",
+		ServiceJWTAudience: "aud-a",
+		MachineEndpoints: map[string]bool{
+			"/video.v1.InternalVideoService/UpdateVideoStatus": true,
+		},
+		PublicEndpoints: map[string]bool{},
+	}
+	m := NewAuthMiddleware(nil, cfg)
+
+	token := signServiceToken(t, "test-secret", "issuer-a", "aud-a", "lambda-video", "video-orchestrator")
+	req := httptest.NewRequest(http.MethodPost, "/video.v1.InternalVideoService/UpdateVideoStatus", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+
+	rr := httptest.NewRecorder()
+	called := false
+	handler := m.Authenticate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		if got := r.Header.Get(HeaderServiceName); got != "video-orchestrator" {
+			t.Fatalf("expected %s header to be set, got %q", HeaderServiceName, got)
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	handler.ServeHTTP(rr, req)
+	if !called {
+		t.Fatal("expected next handler to be called")
+	}
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rr.Code)
+	}
+}
+
+func TestAuthenticate_MachineEndpoint_WithInvalidServiceToken(t *testing.T) {
+	cfg := &config.Config{
+		ServiceJWTSecret:   "test-secret",
+		ServiceJWTIssuer:   "issuer-a",
+		ServiceJWTAudience: "aud-a",
+		MachineEndpoints: map[string]bool{
+			"/video.v1.InternalVideoService/UpdateVideoStatus": true,
+		},
+		PublicEndpoints: map[string]bool{},
+	}
+	m := NewAuthMiddleware(nil, cfg)
+
+	token := signServiceToken(t, "wrong-secret", "issuer-a", "aud-a", "lambda-video", "video-orchestrator")
+	req := httptest.NewRequest(http.MethodPost, "/video.v1.InternalVideoService/UpdateVideoStatus", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+
+	rr := httptest.NewRecorder()
+	handler := m.Authenticate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Fatal("next handler should not be called")
+	}))
+
+	handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401, got %d", rr.Code)
+	}
+}
+
+func signServiceToken(t *testing.T, secret, issuer, audience, subject, serviceName string) string {
+	t.Helper()
+
+	claims := jwt.MapClaims{
+		"iss":          issuer,
+		"aud":          audience,
+		"sub":          subject,
+		"service_name": serviceName,
+		"iat":          time.Now().Unix(),
+		"exp":          time.Now().Add(5 * time.Minute).Unix(),
+	}
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	signed, err := token.SignedString([]byte(secret))
+	if err != nil {
+		t.Fatalf("failed to sign token: %v", err)
+	}
+	return signed
+}

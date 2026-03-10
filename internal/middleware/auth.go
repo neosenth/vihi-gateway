@@ -2,10 +2,13 @@ package middleware
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
 	"strings"
+	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"vihi-gateway/internal/client"
 	"vihi-gateway/internal/config"
 )
@@ -17,6 +20,7 @@ const (
 	HeaderUserUsername  = "X-User-Username"
 	HeaderUserRole      = "X-User-Role"
 	HeaderAuthenticated = "X-Authenticated"
+	HeaderServiceName   = "X-Service-Name"
 )
 
 type AuthMiddleware struct {
@@ -35,11 +39,29 @@ func NewAuthMiddleware(userServiceClient *client.UserServiceClient, cfg *config.
 
 func (m *AuthMiddleware) Authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Prevent client header spoofing of trusted downstream identity headers.
+		clearTrustedHeaders(r)
+
 		// Check if endpoint is public
 		path := r.URL.Path
 
 		// Check if path matches any public endpoint
 		if m.cfg.IsPublicEndpoint(path) {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		// Machine endpoints are authenticated by service JWT, not end-user token validation.
+		if m.cfg.IsMachineEndpoint(path) {
+			subject, serviceName, err := m.validateServiceJWT(r)
+			if err != nil {
+				http.Error(w, "invalid service token", http.StatusUnauthorized)
+				return
+			}
+
+			ctx := context.WithValue(r.Context(), "service_subject", subject)
+			r = r.WithContext(ctx)
+			r.Header.Set(HeaderServiceName, serviceName)
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -90,4 +112,64 @@ func (m *AuthMiddleware) Authenticate(next http.Handler) http.Handler {
 
 		next.ServeHTTP(w, r)
 	})
+}
+
+type serviceTokenClaims struct {
+	ServiceName string `json:"service_name,omitempty"`
+	jwt.RegisteredClaims
+}
+
+func (m *AuthMiddleware) validateServiceJWT(r *http.Request) (subject string, serviceName string, err error) {
+	if m.cfg.ServiceJWTSecret == "" {
+		return "", "", errors.New("service jwt secret is not configured")
+	}
+
+	authHeader := r.Header.Get("Authorization")
+	if authHeader == "" {
+		return "", "", errors.New("missing authorization header")
+	}
+
+	parts := strings.Split(authHeader, " ")
+	if len(parts) != 2 || parts[0] != "Bearer" {
+		return "", "", errors.New("invalid authorization header format")
+	}
+
+	parser := jwt.NewParser(
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+		jwt.WithAudience(m.cfg.ServiceJWTAudience),
+		jwt.WithIssuer(m.cfg.ServiceJWTIssuer),
+		jwt.WithLeeway(30*time.Second),
+	)
+
+	claims := &serviceTokenClaims{}
+	token, parseErr := parser.ParseWithClaims(parts[1], claims, func(token *jwt.Token) (interface{}, error) {
+		return []byte(m.cfg.ServiceJWTSecret), nil
+	})
+	if parseErr != nil || !token.Valid {
+		return "", "", errors.New("token is invalid")
+	}
+
+	subject = strings.TrimSpace(claims.Subject)
+	if subject == "" {
+		return "", "", errors.New("service token subject is required")
+	}
+
+	serviceName = strings.TrimSpace(claims.ServiceName)
+	if serviceName == "" {
+		serviceName = subject
+	}
+
+	return subject, serviceName, nil
+}
+
+func clearTrustedHeaders(r *http.Request) {
+	for _, h := range []string{
+		HeaderUserID,
+		HeaderUserUsername,
+		HeaderUserRole,
+		HeaderAuthenticated,
+		HeaderServiceName,
+	} {
+		r.Header.Del(h)
+	}
 }

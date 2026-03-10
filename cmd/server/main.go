@@ -86,7 +86,7 @@ func main() {
 	if len(cfg.ServiceURLs) > 0 {
 		log.Printf("Service URLs: %v", cfg.ServiceURLs)
 	}
-	vanguardGateway, err := gateway.NewGateway(cfg.ServiceURLByKey, cfg.EnableDebugLogging)
+	vanguardGateway, err := gateway.NewGateway(cfg.ServiceURLByKey, cfg.EnableDebugLogging, cfg.MachineEndpoints)
 	if err != nil {
 		log.Fatalf("Failed to initialize Vanguard gateway: %v", err)
 	}

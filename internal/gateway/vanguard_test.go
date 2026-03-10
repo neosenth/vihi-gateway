@@ -62,14 +62,14 @@ func TestIsInternalService(t *testing.T) {
 }
 
 func TestNewGateway_EmptyURLs(t *testing.T) {
-	g, err := NewGateway(nil, false)
+	g, err := NewGateway(nil, false, nil)
 	if err != nil {
 		t.Fatalf("NewGateway(nil) unexpected error: %v", err)
 	}
 	if got := len(g.ServiceNames()); got != 0 {
 		t.Fatalf("NewGateway(nil) expected 0 services, got %d", got)
 	}
-	g, err = NewGateway(map[string]string{}, false)
+	g, err = NewGateway(map[string]string{}, false, nil)
 	if err != nil {
 		t.Fatalf("NewGateway(empty map) unexpected error: %v", err)
 	}
@@ -81,7 +81,7 @@ func TestNewGateway_EmptyURLs(t *testing.T) {
 func TestNewGateway_PartialRoutingConfiguredOnly(t *testing.T) {
 	g, err := NewGateway(map[string]string{
 		"USER": "http://user-service:8001",
-	}, false)
+	}, false, nil)
 	if err != nil {
 		t.Fatalf("NewGateway(partial) unexpected error: %v", err)
 	}
@@ -104,7 +104,7 @@ func TestNewGateway_PartialRoutingConfiguredOnly(t *testing.T) {
 func TestNewGateway_FeedMLRouteOnlyWhenConfigured(t *testing.T) {
 	g, err := NewGateway(map[string]string{
 		"FEED": "http://feed-service:8007",
-	}, false)
+	}, false, nil)
 	if err != nil {
 		t.Fatalf("NewGateway(feed only) unexpected error: %v", err)
 	}
@@ -115,7 +115,7 @@ func TestNewGateway_FeedMLRouteOnlyWhenConfigured(t *testing.T) {
 	g, err = NewGateway(map[string]string{
 		"FEED":    "http://feed-service:8007",
 		"FEED_ML": "http://feed-ml:50051",
-	}, false)
+	}, false, nil)
 	if err != nil {
 		t.Fatalf("NewGateway(feed+feedml) unexpected error: %v", err)
 	}
@@ -176,6 +176,60 @@ func TestHandler_InternalEndpoint(t *testing.T) {
 	}
 	if body := rr.Body.String(); body != "endpoint not available\n" {
 		t.Errorf("body = %q", body)
+	}
+}
+
+func TestHandler_AllowlistedInternalEndpointRoutes(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/video.v1.InternalVideoService/UpdateVideoStatus" {
+			t.Errorf("backend received path %s", r.URL.Path)
+		}
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("ok"))
+	}))
+	defer backend.Close()
+
+	u, _ := url.Parse(backend.URL)
+	proxy := httputil.NewSingleHostReverseProxy(u)
+
+	g := &Gateway{
+		serviceToURL: map[string]string{"video.v1.InternalVideoService": backend.URL},
+		proxies:      map[string]*httputil.ReverseProxy{backend.URL: proxy},
+		serviceNames: []string{"video.v1.InternalVideoService"},
+		allowedInternalEndpoints: map[string]bool{
+			"/video.v1.InternalVideoService/UpdateVideoStatus": true,
+		},
+	}
+	handler := g.Handler()
+
+	req := httptest.NewRequest(http.MethodPost, "/video.v1.InternalVideoService/UpdateVideoStatus", nil)
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Errorf("allowlisted internal endpoint expected 200, got %d", rr.Code)
+	}
+}
+
+func TestNewGateway_InternalAllowlistMapsToPublicBackend(t *testing.T) {
+	g, err := NewGateway(
+		map[string]string{
+			"VIDEO": "http://video-service:8002",
+		},
+		false,
+		map[string]bool{
+			"/video.v1.InternalVideoService/UpdateVideoStatus": true,
+		},
+	)
+	if err != nil {
+		t.Fatalf("NewGateway failed: %v", err)
+	}
+
+	got, ok := g.serviceToURL["video.v1.InternalVideoService"]
+	if !ok {
+		t.Fatalf("expected internal video service route to be mapped")
+	}
+	if got != "http://video-service:8002" {
+		t.Fatalf("expected internal route backend to match video service, got %q", got)
 	}
 }
 

@@ -35,6 +35,11 @@ type Config struct {
 	CORSAllowCredentials bool
 	// Trusted proxy configuration for client IP extraction
 	TrustProxy bool
+	// Service-to-service JWT auth for machine callbacks (e.g., Lambda -> gateway).
+	ServiceJWTSecret   string
+	ServiceJWTIssuer   string
+	ServiceJWTAudience string
+	MachineEndpoints   map[string]bool
 }
 
 func Load() (*Config, error) {
@@ -92,6 +97,10 @@ func Load() (*Config, error) {
 		CORSAllowCredentials: getEnvBool("CORS_ALLOW_CREDENTIALS", true),
 		// Trust proxy (set to true when behind load balancer/reverse proxy)
 		TrustProxy: getEnvBool("TRUST_PROXY", true),
+		// Service JWT auth for machine callbacks
+		ServiceJWTSecret:   getEnv("SERVICE_JWT_SECRET", ""),
+		ServiceJWTIssuer:   getEnv("SERVICE_JWT_ISSUER", "vihi-video-orchestrator"),
+		ServiceJWTAudience: getEnv("SERVICE_JWT_AUDIENCE", "vihi-gateway"),
 	}
 
 	// Build service URL list from keyed SERVICE_URL_* map.
@@ -104,6 +113,9 @@ func Load() (*Config, error) {
 	// Auto-discover public endpoints from environment variables with prefix PUBLIC_ENDPOINT_.
 	// Falls back to default list if none configured.
 	cfg.PublicEndpoints = discoverPublicEndpoints()
+	// Auto-discover machine-auth endpoints from environment variables with prefix MACHINE_ENDPOINT_.
+	// Falls back to defaults if none configured.
+	cfg.MachineEndpoints = discoverMachineEndpoints()
 
 	return cfg, nil
 }
@@ -274,6 +286,12 @@ var defaultPublicEndpoints = []string{
 	"/interaction.v1.InteractionService/GetVideoEngagementStats",
 }
 
+// defaultMachineEndpoints are paths that can be reached with service JWTs.
+var defaultMachineEndpoints = []string{
+	"/video.v1.InternalVideoService/BatchAddVideoFiles",
+	"/video.v1.InternalVideoService/UpdateVideoStatus",
+}
+
 // discoverPublicEndpoints discovers all public endpoints from environment variables
 // with the prefix "PUBLIC_ENDPOINT_". If no environment variables are set, it falls
 // back to the default list.
@@ -322,6 +340,39 @@ func discoverPublicEndpoints() map[string]bool {
 	return endpoints
 }
 
+// discoverMachineEndpoints discovers all machine-auth endpoints from environment variables
+// with the prefix "MACHINE_ENDPOINT_". If none are set, default machine endpoints are used.
+func discoverMachineEndpoints() map[string]bool {
+	prefix := "MACHINE_ENDPOINT_"
+	endpoints := make(map[string]bool)
+
+	for _, env := range os.Environ() {
+		parts := strings.SplitN(env, "=", 2)
+		if len(parts) != 2 {
+			continue
+		}
+
+		key := parts[0]
+		value := strings.TrimSpace(parts[1])
+		if !strings.HasPrefix(key, prefix) || value == "" {
+			continue
+		}
+
+		if !strings.HasPrefix(value, "/") {
+			value = "/" + value
+		}
+		endpoints[value] = true
+	}
+
+	if len(endpoints) == 0 {
+		for _, ep := range defaultMachineEndpoints {
+			endpoints[ep] = true
+		}
+	}
+
+	return endpoints
+}
+
 // IsPublicEndpoint checks if a path matches any public endpoint in the config
 func (c *Config) IsPublicEndpoint(path string) bool {
 	// Normalize path - remove trailing slash
@@ -341,6 +392,27 @@ func (c *Config) IsPublicEndpoint(path string) bool {
 
 	// Check if path ends with any public endpoint (for proxied paths)
 	for endpoint := range c.PublicEndpoints {
+		endpointPath := strings.TrimPrefix(endpoint, "/")
+		if strings.HasSuffix(path, "/"+endpointPath) || strings.HasSuffix(path, endpoint) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// IsMachineEndpoint checks if a path is enabled for service JWT authentication.
+func (c *Config) IsMachineEndpoint(path string) bool {
+	path = strings.TrimSuffix(path, "/")
+
+	if c.MachineEndpoints[path] {
+		return true
+	}
+	if !strings.HasPrefix(path, "/") && c.MachineEndpoints["/"+path] {
+		return true
+	}
+
+	for endpoint := range c.MachineEndpoints {
 		endpointPath := strings.TrimPrefix(endpoint, "/")
 		if strings.HasSuffix(path, "/"+endpointPath) || strings.HasSuffix(path, endpoint) {
 			return true
