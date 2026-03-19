@@ -95,7 +95,7 @@ func main() {
 	// Initialize middlewares
 	// Note: Auth middleware validates tokens by calling user-service, not locally
 	authMiddleware := middleware.NewAuthMiddleware(userServiceClient, cfg)
-	rateLimitMiddleware := middleware.NewRateLimitMiddleware(redisClient, cfg.RedisKeyPrefix, cfg.RateLimitPerMin, cfg.RateLimitPerHour, cfg.TrustProxy)
+	rateLimitMiddleware := middleware.NewRateLimitMiddleware(redisClient, cfg.RedisKeyPrefix, cfg.RateLimitPerMin, cfg.RateLimitPerHour, cfg.TrustProxy, cfg.RateLimitExemptPaths)
 	timingMiddleware := middleware.NewTimingMiddleware(cfg.EnableRequestTiming)
 
 	// Setup HTTP mux
@@ -155,7 +155,7 @@ func main() {
 		ReadHeaderTimeout: 30 * time.Second,
 		ReadTimeout:       0, // Required for bidi: client keeps request body open; proxy must not timeout on body read
 		WriteTimeout:      0, // Required for bidi: response stream stays open
-		IdleTimeout:       120 * time.Second,
+		IdleTimeout:       30 * time.Minute,
 	}
 
 	go func() {

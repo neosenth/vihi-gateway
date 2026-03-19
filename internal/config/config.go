@@ -40,6 +40,7 @@ type Config struct {
 	ServiceJWTIssuer   string
 	ServiceJWTAudience string
 	MachineEndpoints   map[string]bool
+	RateLimitExemptPaths map[string]bool
 }
 
 func Load() (*Config, error) {
@@ -102,6 +103,16 @@ func Load() (*Config, error) {
 		ServiceJWTIssuer:   getEnv("SERVICE_JWT_ISSUER", "vihi-video-orchestrator"),
 		ServiceJWTAudience: getEnv("SERVICE_JWT_AUDIENCE", "vihi-gateway"),
 	}
+
+	exemptSlice := getEnvSlice("RATE_LIMIT_EXEMPT_PATHS", []string{
+		"/notification.v1.NotificationService/StreamNotifications",
+		"/chat.v1.ChatService/MessageStream",
+	})
+	exemptMap := make(map[string]bool)
+	for _, p := range exemptSlice {
+		exemptMap[p] = true
+	}
+	cfg.RateLimitExemptPaths = exemptMap
 
 	// Build service URL list from keyed SERVICE_URL_* map.
 	cfg.ServiceURLs = serviceURLValuesSorted(cfg.ServiceURLByKey)
@@ -413,6 +424,27 @@ func (c *Config) IsMachineEndpoint(path string) bool {
 	}
 
 	for endpoint := range c.MachineEndpoints {
+		endpointPath := strings.TrimPrefix(endpoint, "/")
+		if strings.HasSuffix(path, "/"+endpointPath) || strings.HasSuffix(path, endpoint) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// IsRateLimitExempt checks if a path is exempt from rate limiting.
+func (c *Config) IsRateLimitExempt(path string) bool {
+	path = strings.TrimSuffix(path, "/")
+
+	if c.RateLimitExemptPaths[path] {
+		return true
+	}
+	if !strings.HasPrefix(path, "/") && c.RateLimitExemptPaths["/"+path] {
+		return true
+	}
+
+	for endpoint := range c.RateLimitExemptPaths {
 		endpointPath := strings.TrimPrefix(endpoint, "/")
 		if strings.HasSuffix(path, "/"+endpointPath) || strings.HasSuffix(path, endpoint) {
 			return true

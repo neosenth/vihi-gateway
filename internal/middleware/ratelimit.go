@@ -21,20 +21,31 @@ type RateLimitMiddleware struct {
 	perMin      int
 	perHour     int
 	trustProxy  bool
+	exemptPaths map[string]bool
 }
 
-func NewRateLimitMiddleware(redisClient *redis.Client, keyPrefix string, perMin, perHour int, trustProxy bool) *RateLimitMiddleware {
+func NewRateLimitMiddleware(redisClient *redis.Client, keyPrefix string, perMin, perHour int, trustProxy bool, exemptPaths map[string]bool) *RateLimitMiddleware {
 	return &RateLimitMiddleware{
 		redisClient: redisClient,
 		keyPrefix:   keyPrefix,
 		perMin:      perMin,
 		perHour:     perHour,
 		trustProxy:  trustProxy,
+		exemptPaths: exemptPaths,
 	}
 }
 
 func (m *RateLimitMiddleware) RateLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Bypass rate limiting for configured long-lived streaming endpoints
+		if m.exemptPaths != nil {
+			path := strings.TrimSuffix(r.URL.Path, "/")
+			if m.exemptPaths[path] || m.exemptPaths["/"+path] {
+				next.ServeHTTP(w, r)
+				return
+			}
+		}
+
 		ctx := r.Context()
 
 		// Extract and set real client IP for downstream services
