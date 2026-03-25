@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"log"
 	"os"
 	"sort"
@@ -36,10 +37,10 @@ type Config struct {
 	// Trusted proxy configuration for client IP extraction
 	TrustProxy bool
 	// Service-to-service JWT auth for machine callbacks (e.g., Lambda -> gateway).
-	ServiceJWTSecret   string
-	ServiceJWTIssuer   string
-	ServiceJWTAudience string
-	MachineEndpoints   map[string]bool
+	ServiceJWTSecret     string
+	ServiceJWTIssuer     string
+	ServiceJWTAudience   string
+	MachineEndpoints     map[string]bool
 	RateLimitExemptPaths map[string]bool
 }
 
@@ -71,6 +72,9 @@ func Load() (*Config, error) {
 	}
 
 	serviceURLByKey := discoverServiceURLMap()
+	if strings.TrimSpace(serviceURLByKey["NOTIFICATION"]) == "" {
+		return nil, fmt.Errorf("SERVICE_URL_NOTIFICATION is required")
+	}
 	userServiceURL := serviceURLByKey["USER"]
 	if userServiceURL == "" {
 		userServiceURL = getEnv("SERVICE_URL_USER", "http://user-service:8001")
