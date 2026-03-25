@@ -4,7 +4,7 @@ go 1.25.1
 
 require (
 	connectrpc.com/grpcreflect v1.3.0
-	git.xsenth.com/neosenth/vihi-gen-go v0.0.93
+	git.xsenth.com/neosenth/vihi-gen-go v0.0.94
 	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/joho/godotenv v1.5.1
 	github.com/redis/go-redis/v9 v9.17.2
