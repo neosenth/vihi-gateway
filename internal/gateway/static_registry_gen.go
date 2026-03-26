@@ -24,6 +24,7 @@ func StaticServiceRoutes() []ServiceRoute {
 		{ServiceName: "interaction.v1.InteractionService", EnvKey: "INTERACTION"},
 		{ServiceName: "job.v1.JobService", EnvKey: "JOB"},
 		{ServiceName: "notification.v1.NotificationService", EnvKey: "NOTIFICATION"},
+		{ServiceName: "user.v1.PresenceService", EnvKey: "PRESENCE"},
 		{ServiceName: "search.v1.SearchService", EnvKey: "SEARCH"},
 		{ServiceName: "user.v1.UserService", EnvKey: "USER"},
 		{ServiceName: "video.v1.VideoService", EnvKey: "VIDEO"},
