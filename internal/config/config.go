@@ -111,7 +111,7 @@ func Load() (*Config, error) {
 	exemptSlice := getEnvSlice("RATE_LIMIT_EXEMPT_PATHS", []string{
 		"/notification.v1.NotificationService/StreamNotifications",
 		"/chat.v1.ChatService/MessageStream",
-		"/user.v1.PresenceService/PresenceStream",
+		"/user.v1.UserService/PresenceStream",
 	})
 	exemptMap := make(map[string]bool)
 	for _, p := range exemptSlice {
