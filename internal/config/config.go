@@ -296,10 +296,10 @@ var defaultPublicEndpoints = []string{
 	"/user.v1.UserService/RefreshToken",
 
 	// Interaction read (comments, engagement stats – no auth required for viewing)
-	"/interaction.v1.InteractionService/GetVideoComments",
+	"/interaction.v1.InteractionService/GetContentComments",
 	"/interaction.v1.InteractionService/GetCommentReplies",
-	"/interaction.v1.InteractionService/GetVideoShares",
-	"/interaction.v1.InteractionService/GetVideoEngagementStats",
+	"/interaction.v1.InteractionService/GetContentShares",
+	"/interaction.v1.InteractionService/GetContentEngagementStats",
 }
 
 // defaultMachineEndpoints are paths that can be reached with service JWTs.

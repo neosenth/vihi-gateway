@@ -4,6 +4,7 @@ package gateway
 import (
 	_ "git.xsenth.com/neosenth/vihi-gen-go/ai/v1/aiv1connect"
 	_ "git.xsenth.com/neosenth/vihi-gen-go/chat/v1/chatv1connect"
+	_ "git.xsenth.com/neosenth/vihi-gen-go/content/v1/contentv1connect"
 	_ "git.xsenth.com/neosenth/vihi-gen-go/feed/v1/feedv1connect"
 	_ "git.xsenth.com/neosenth/vihi-gen-go/interaction/v1/interactionv1connect"
 	_ "git.xsenth.com/neosenth/vihi-gen-go/job/v1/jobv1connect"
@@ -19,6 +20,7 @@ func StaticServiceRoutes() []ServiceRoute {
 	return []ServiceRoute{
 		{ServiceName: "ai.v1.AIService", EnvKey: "AI"},
 		{ServiceName: "chat.v1.ChatService", EnvKey: "CHAT"},
+		{ServiceName: "content.v1.ContentService", EnvKey: "CONTENT"},
 		{ServiceName: "feed.v1.FeedService", EnvKey: "FEED"},
 		{ServiceName: "feed.v1.FeedMLService", EnvKey: "FEED_ML"},
 		{ServiceName: "interaction.v1.InteractionService", EnvKey: "INTERACTION"},
