@@ -1,11 +1,30 @@
 package health
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 )
+
+type testReadyBody struct {
+	Status string `json:"status"`
+	Checks []struct {
+		Name   string `json:"name"`
+		Status string `json:"status"`
+		Detail string `json:"detail"`
+	} `json:"checks"`
+}
+
+func decodeReadyBody(t *testing.T, rr *httptest.ResponseRecorder) testReadyBody {
+	t.Helper()
+	var body testReadyBody
+	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+		t.Fatalf("failed to decode ready body: %v", err)
+	}
+	return body
+}
 
 func TestReadyHandler_NoServices(t *testing.T) {
 	h := ReadyHandler(func() []string { return nil }, nil, time.Second)
@@ -15,8 +34,12 @@ func TestReadyHandler_NoServices(t *testing.T) {
 	if rr.Code != http.StatusServiceUnavailable {
 		t.Errorf("no services: code = %d, want 503", rr.Code)
 	}
-	if rr.Body.String() != "no services discovered" {
-		t.Errorf("body = %q", rr.Body.String())
+	body := decodeReadyBody(t, rr)
+	if body.Status != "fail" {
+		t.Errorf("status = %q", body.Status)
+	}
+	if len(body.Checks) == 0 || body.Checks[0].Detail != "no services discovered" {
+		t.Errorf("checks = %+v", body.Checks)
 	}
 }
 
@@ -38,8 +61,9 @@ func TestReadyHandler_ServicesNoBackends(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Errorf("services + no backend URLs: code = %d, want 200", rr.Code)
 	}
-	if rr.Body.String() != "OK" {
-		t.Errorf("body = %q", rr.Body.String())
+	body := decodeReadyBody(t, rr)
+	if body.Status != "ok" {
+		t.Errorf("status = %q", body.Status)
 	}
 }
 
@@ -66,8 +90,12 @@ func TestReadyHandler_BackendsUnreachable(t *testing.T) {
 	if rr.Code != http.StatusServiceUnavailable {
 		t.Errorf("unreachable backends: code = %d, want 503", rr.Code)
 	}
-	if rr.Body.String() != "no backend reachable" {
-		t.Errorf("body = %q", rr.Body.String())
+	body := decodeReadyBody(t, rr)
+	if body.Status != "fail" {
+		t.Errorf("status = %q", body.Status)
+	}
+	if len(body.Checks) < 2 || body.Checks[1].Detail != "no backend reachable" {
+		t.Errorf("checks = %+v", body.Checks)
 	}
 }
 
@@ -88,8 +116,9 @@ func TestReadyHandler_OneBackendReachable(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Errorf("one reachable backend: code = %d, want 200", rr.Code)
 	}
-	if rr.Body.String() != "OK" {
-		t.Errorf("body = %q", rr.Body.String())
+	body := decodeReadyBody(t, rr)
+	if body.Status != "ok" {
+		t.Errorf("status = %q", body.Status)
 	}
 }
 

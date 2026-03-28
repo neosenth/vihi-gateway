@@ -2,6 +2,7 @@ package health
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
@@ -10,23 +11,39 @@ import (
 	"time"
 )
 
+type readinessCheck struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	Detail string `json:"detail,omitempty"`
+}
+
+type readinessResponse struct {
+	Status string           `json:"status"`
+	Checks []readinessCheck `json:"checks"`
+}
+
 // ReadyHandler returns an http.HandlerFunc for readiness probes.
 // It returns 200 only if getServiceNames() is non-empty and at least one backend from backendURLs is reachable.
 // checkTimeout is the max duration for backend reachability checks.
 func ReadyHandler(getServiceNames func() []string, backendURLs []string, checkTimeout time.Duration) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if len(getServiceNames()) == 0 {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			w.Write([]byte("no services discovered"))
-			return
+		checks := []readinessCheck{
+			readyCheck("service-discovery", func() error {
+				if len(getServiceNames()) == 0 {
+					return fmt.Errorf("no services discovered")
+				}
+				return nil
+			}),
 		}
-		if len(backendURLs) > 0 && !CheckBackendsReachable(backendURLs, checkTimeout) {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			w.Write([]byte("no backend reachable"))
-			return
+		if len(backendURLs) > 0 {
+			checks = append(checks, readyCheck("backends", func() error {
+				if !CheckBackendsReachable(backendURLs, checkTimeout) {
+					return fmt.Errorf("no backend reachable")
+				}
+				return nil
+			}))
 		}
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("OK"))
+		writeReadiness(w, checks)
 	}
 }
 
@@ -160,4 +177,26 @@ func checkHealth(client *http.Client, url string) bool {
 	}
 	defer resp.Body.Close()
 	return resp.StatusCode == http.StatusOK
+}
+
+func readyCheck(name string, fn func() error) readinessCheck {
+	if err := fn(); err != nil {
+		return readinessCheck{Name: name, Status: "fail", Detail: err.Error()}
+	}
+	return readinessCheck{Name: name, Status: "ok"}
+}
+
+func writeReadiness(w http.ResponseWriter, checks []readinessCheck) {
+	status := http.StatusOK
+	body := readinessResponse{Status: "ok", Checks: checks}
+	for _, check := range checks {
+		if check.Status != "ok" {
+			status = http.StatusServiceUnavailable
+			body.Status = "fail"
+			break
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
 }
