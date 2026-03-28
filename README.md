@@ -43,7 +43,7 @@ cp env.example .env
 #### Service Routing
 - **SERVICE_URL_***: Backend service URLs for static registry entries
   - Format: `SERVICE_URL_USER=localhost:8081` (http:// prefix optional)
-  - Known keys include: `USER`, `VIDEO`, `INTERACTION`, `CHAT`, `SEARCH`, `FEED`, `FEED_ML`, `NOTIFICATION`, `JOB`, `AI`
+  - Known keys include: `USER`, `VIDEO`, `INTERACTION`, `CHAT`, `SEARCH`, `FEED`, `FEED_ML`, `NOTIFICATION`, `GIG`, `AI`
   - Only configured keys are routed and exposed via gateway reflection
   - If no service URLs are configured, gateway starts but `/ready` remains not ready
 

@@ -7,7 +7,7 @@ import (
 	_ "git.xsenth.com/neosenth/vihi-gen-go/content/v1/contentv1connect"
 	_ "git.xsenth.com/neosenth/vihi-gen-go/feed/v1/feedv1connect"
 	_ "git.xsenth.com/neosenth/vihi-gen-go/interaction/v1/interactionv1connect"
-	_ "git.xsenth.com/neosenth/vihi-gen-go/job/v1/jobv1connect"
+	_ "git.xsenth.com/neosenth/vihi-gen-go/gig/v1/gigv1connect"
 	_ "git.xsenth.com/neosenth/vihi-gen-go/notification/v1/notificationv1connect"
 	_ "git.xsenth.com/neosenth/vihi-gen-go/search/v1/searchv1connect"
 	_ "git.xsenth.com/neosenth/vihi-gen-go/user/v1/userv1connect"
@@ -24,7 +24,7 @@ func StaticServiceRoutes() []ServiceRoute {
 		{ServiceName: "feed.v1.FeedService", EnvKey: "FEED"},
 		{ServiceName: "feed.v1.FeedMLService", EnvKey: "FEED_ML"},
 		{ServiceName: "interaction.v1.InteractionService", EnvKey: "INTERACTION"},
-		{ServiceName: "job.v1.JobService", EnvKey: "JOB"},
+		{ServiceName: "gig.v1.GigService", EnvKey: "GIG"},
 		{ServiceName: "notification.v1.NotificationService", EnvKey: "NOTIFICATION"},
 		{ServiceName: "search.v1.SearchService", EnvKey: "SEARCH"},
 		{ServiceName: "user.v1.UserService", EnvKey: "USER"},

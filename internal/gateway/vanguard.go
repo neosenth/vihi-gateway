@@ -18,7 +18,7 @@ import (
 
 // noErrorStreamBody wraps a request body and treats HTTP/2 "stream error: ... NO_ERROR"
 // as io.EOF so the reverse proxy body copy completes without logging an error when
-// the client closes the stream gracefully (e.g. bidi stream reconnect or app background).
+// the client closes the stream gracefully (e.g. bidirectional stream reconnect or app background).
 type noErrorStreamBody struct {
 	io.ReadCloser
 }
