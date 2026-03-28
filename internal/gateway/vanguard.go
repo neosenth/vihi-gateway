@@ -1,7 +1,12 @@
 package gateway
 
 import (
+	"bufio"
+	"context"
+	"crypto/rand"
 	"crypto/tls"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -11,10 +16,13 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"time"
 
 	"connectrpc.com/grpcreflect"
 	"golang.org/x/net/http2"
 )
+
+const streamSessionHeader = "X-Stream-Session-ID"
 
 // noErrorStreamBody wraps a request body and treats HTTP/2 "stream error: ... NO_ERROR"
 // as io.EOF so the reverse proxy body copy completes without logging an error when
@@ -37,6 +45,128 @@ func isStreamNoError(err error) bool {
 	}
 	s := err.Error()
 	return strings.Contains(s, "stream error") && strings.Contains(s, "NO_ERROR")
+}
+
+func isExpectedStreamDisconnect(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, net.ErrClosed) {
+		return true
+	}
+
+	lowerErr := strings.ToLower(err.Error())
+	return isStreamNoError(err) ||
+		strings.Contains(lowerErr, "broken pipe") ||
+		strings.Contains(lowerErr, "connection reset by peer") ||
+		strings.Contains(lowerErr, "use of closed network connection") ||
+		strings.Contains(lowerErr, "client disconnected")
+}
+
+func classifyStreamClose(streamErr, ctxErr error, statusCode int) string {
+	switch {
+	case isExpectedStreamDisconnect(streamErr):
+		return "client_disconnect"
+	case errors.Is(ctxErr, context.Canceled):
+		return "context_canceled"
+	case errors.Is(ctxErr, context.DeadlineExceeded):
+		return "context_deadline_exceeded"
+	case streamErr != nil:
+		lowerErr := strings.ToLower(streamErr.Error())
+		switch {
+		case strings.Contains(lowerErr, "forcefully terminated"), strings.Contains(lowerErr, "errorcode: 10"):
+			return "connection_force_terminated"
+		case strings.Contains(lowerErr, "eof"):
+			return "upstream_eof"
+		default:
+			return "proxy_error"
+		}
+	case statusCode >= http.StatusInternalServerError:
+		return "gateway_error"
+	default:
+		return "completed"
+	}
+}
+
+type streamTrackingResponseWriter struct {
+	http.ResponseWriter
+	statusCode int
+	wroteHeader bool
+	proxyErr   error
+}
+
+func newStreamTrackingResponseWriter(w http.ResponseWriter) *streamTrackingResponseWriter {
+	return &streamTrackingResponseWriter{
+		ResponseWriter: w,
+		statusCode:     http.StatusOK,
+	}
+}
+
+func (w *streamTrackingResponseWriter) Header() http.Header {
+	return w.ResponseWriter.Header()
+}
+
+func (w *streamTrackingResponseWriter) WriteHeader(code int) {
+	if !w.wroteHeader {
+		w.statusCode = code
+		w.wroteHeader = true
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *streamTrackingResponseWriter) Write(p []byte) (int, error) {
+	if !w.wroteHeader {
+		w.WriteHeader(http.StatusOK)
+	}
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *streamTrackingResponseWriter) Flush() {
+	if flusher, ok := w.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
+	}
+}
+
+func (w *streamTrackingResponseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	hijacker, ok := w.ResponseWriter.(http.Hijacker)
+	if !ok {
+		return nil, nil, fmt.Errorf("response writer does not support hijacking")
+	}
+	return hijacker.Hijack()
+}
+
+func (w *streamTrackingResponseWriter) Push(target string, opts *http.PushOptions) error {
+	pusher, ok := w.ResponseWriter.(http.Pusher)
+	if !ok {
+		return http.ErrNotSupported
+	}
+	return pusher.Push(target, opts)
+}
+
+func (w *streamTrackingResponseWriter) ReadFrom(r io.Reader) (int64, error) {
+	if readerFrom, ok := w.ResponseWriter.(io.ReaderFrom); ok {
+		if !w.wroteHeader {
+			w.WriteHeader(http.StatusOK)
+		}
+		return readerFrom.ReadFrom(r)
+	}
+	return io.Copy(w.ResponseWriter, r)
+}
+
+func (w *streamTrackingResponseWriter) SetProxyError(err error) {
+	w.proxyErr = err
+}
+
+func (w *streamTrackingResponseWriter) StatusCode() int {
+	return w.statusCode
+}
+
+func (w *streamTrackingResponseWriter) ProxyError() error {
+	return w.proxyErr
+}
+
+func (w *streamTrackingResponseWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
 }
 
 // Gateway manages service discovery and reverse proxying to backends
@@ -165,6 +295,9 @@ func createReverseProxy(backendURL string, transport http.RoundTripper) (*httput
 			if req.Header.Get("X-Forwarded-Host") == "" {
 				req.Header.Set("X-Forwarded-Host", req.Host)
 			}
+			if isChatMessageStreamPath(req.URL.Path) && strings.TrimSpace(req.Header.Get(streamSessionHeader)) == "" {
+				req.Header.Set(streamSessionHeader, newStreamSessionID())
+			}
 
 			// Append to X-Forwarded-For chain (preserve existing chain)
 			// The first IP in this chain is the original client (set by upstream proxy/LB)
@@ -181,7 +314,23 @@ func createReverseProxy(backendURL string, transport http.RoundTripper) (*httput
 		},
 		Transport: transport,
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			log.Printf("Proxy error for %s: %v", r.URL.Path, err)
+			if tracker, ok := w.(interface{ SetProxyError(error) }); ok {
+				tracker.SetProxyError(err)
+			}
+
+			if isChatMessageStreamPath(r.URL.Path) {
+				streamID := strings.TrimSpace(r.Header.Get(streamSessionHeader))
+				reason := classifyStreamClose(err, r.Context().Err(), http.StatusBadGateway)
+				if isExpectedStreamDisconnect(err) || errors.Is(r.Context().Err(), context.Canceled) {
+					log.Printf("[STREAM] proxy_close service=%s path=%s stream_session=%s reason=%s", extractServiceName(r.URL.Path), r.URL.Path, streamID, reason)
+					return
+				}
+				log.Printf("[STREAM] proxy_error service=%s path=%s stream_session=%s reason=%s err=%v", extractServiceName(r.URL.Path), r.URL.Path, streamID, reason, err)
+			} else if streamID := strings.TrimSpace(r.Header.Get(streamSessionHeader)); streamID != "" {
+				log.Printf("Proxy error for %s stream_session=%s: %v", r.URL.Path, streamID, err)
+			} else {
+				log.Printf("Proxy error for %s: %v", r.URL.Path, err)
+			}
 			http.Error(w, fmt.Sprintf("proxy error: %v", err), http.StatusBadGateway)
 		},
 		// Flush immediately for streaming support
@@ -195,6 +344,34 @@ func createReverseProxy(backendURL string, transport http.RoundTripper) (*httput
 	}
 
 	return proxy, nil
+}
+
+func isChatMessageStreamPath(path string) bool {
+	return strings.TrimSpace(path) == "/chat.v1.ChatService/MessageStream"
+}
+
+func ensureStreamSessionID(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	existing := strings.TrimSpace(r.Header.Get(streamSessionHeader))
+	if existing != "" {
+		return existing
+	}
+	sessionID := newStreamSessionID()
+	if sessionID == "" {
+		return ""
+	}
+	r.Header.Set(streamSessionHeader, sessionID)
+	return sessionID
+}
+
+func newStreamSessionID() string {
+	var raw [12]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(raw[:])
 }
 
 // Handler returns the HTTP handler for the gateway
@@ -229,6 +406,26 @@ func (g *Gateway) Handler() http.Handler {
 		proxy, exists := g.proxies[backendURL]
 		if !exists {
 			http.Error(w, "backend not configured", http.StatusInternalServerError)
+			return
+		}
+
+		if isChatMessageStreamPath(path) {
+			streamID := ensureStreamSessionID(r)
+			userID, _ := r.Context().Value("user_id").(string)
+			start := time.Now()
+			trackedWriter := newStreamTrackingResponseWriter(w)
+			log.Printf("[STREAM] open service=%s path=%s stream_session=%s user=%s remote=%s", serviceName, path, streamID, userID, r.RemoteAddr)
+			proxy.ServeHTTP(trackedWriter, r)
+			log.Printf(
+				"[STREAM] close service=%s path=%s stream_session=%s user=%s status=%d duration=%s reason=%s",
+				serviceName,
+				path,
+				streamID,
+				userID,
+				trackedWriter.StatusCode(),
+				time.Since(start).Round(time.Millisecond),
+				classifyStreamClose(trackedWriter.ProxyError(), r.Context().Err(), trackedWriter.StatusCode()),
+			)
 			return
 		}
 

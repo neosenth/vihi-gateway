@@ -1,11 +1,15 @@
 package middleware
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"log"
 	"net/http"
 	"strings"
 	"time"
 )
+
+const streamSessionHeader = "X-Stream-Session-ID"
 
 // TimingMiddleware logs request duration and metadata
 type TimingMiddleware struct {
@@ -70,6 +74,10 @@ func (m *TimingMiddleware) Timing(next http.Handler) http.Handler {
 			return
 		}
 
+		if isChatMessageStreamPath(r.URL.Path) {
+			ensureStreamSessionID(r)
+		}
+
 		start := time.Now()
 
 		// Wrap response writer to capture status code
@@ -92,6 +100,9 @@ func (m *TimingMiddleware) Timing(next http.Handler) http.Handler {
 
 		// Build log message
 		logMsg := buildLogMessage(r.Method, r.URL.Path, serviceName, wrapped.statusCode, duration, userID)
+		if streamID := streamSessionIDFromRequest(r); streamID != "" {
+			logMsg += " | stream_session=" + streamID
+		}
 		log.Println(logMsg)
 	})
 }
@@ -125,6 +136,33 @@ func buildLogMessage(method, path, service string, status int, duration time.Dur
 	}
 
 	return msg
+}
+
+func streamSessionIDFromRequest(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	return strings.TrimSpace(r.Header.Get(streamSessionHeader))
+}
+
+func isChatMessageStreamPath(path string) bool {
+	return strings.TrimSpace(path) == "/chat.v1.ChatService/MessageStream"
+}
+
+func ensureStreamSessionID(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	if streamID := streamSessionIDFromRequest(r); streamID != "" {
+		return streamID
+	}
+	var raw [12]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return ""
+	}
+	streamID := hex.EncodeToString(raw[:])
+	r.Header.Set(streamSessionHeader, streamID)
+	return streamID
 }
 
 // formatDuration formats duration in a readable way

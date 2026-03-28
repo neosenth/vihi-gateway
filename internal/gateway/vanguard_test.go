@@ -1,6 +1,8 @@
 package gateway
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -261,6 +263,92 @@ func TestHandler_ProxiesToBackend(t *testing.T) {
 	}
 	if body := rr.Body.String(); body != "backend-ok" {
 		t.Errorf("body = %q", body)
+	}
+}
+
+func TestHandler_MessageStreamAssignsAndForwardsStreamSessionID(t *testing.T) {
+	const expectedPath = "/chat.v1.ChatService/MessageStream"
+
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != expectedPath {
+			t.Fatalf("backend received path %s", r.URL.Path)
+		}
+		streamID := r.Header.Get(streamSessionHeader)
+		if streamID == "" {
+			t.Fatalf("expected stream session header to be forwarded")
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(streamID))
+	}))
+	defer backend.Close()
+
+	u, _ := url.Parse(backend.URL)
+	proxy := httputil.NewSingleHostReverseProxy(u)
+	g := &Gateway{
+		serviceToURL: map[string]string{"chat.v1.ChatService": backend.URL},
+		proxies:      map[string]*httputil.ReverseProxy{backend.URL: proxy},
+		serviceNames: []string{"chat.v1.ChatService"},
+	}
+
+	req := httptest.NewRequest(http.MethodPost, expectedPath, nil)
+	req = req.WithContext(context.WithValue(req.Context(), "user_id", "user-123"))
+	rr := httptest.NewRecorder()
+
+	g.Handler().ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rr.Code)
+	}
+	if req.Header.Get(streamSessionHeader) == "" {
+		t.Fatalf("expected gateway to stamp stream session on inbound request")
+	}
+	if got := rr.Body.String(); got != req.Header.Get(streamSessionHeader) {
+		t.Fatalf("expected backend to echo forwarded stream session, got %q want %q", got, req.Header.Get(streamSessionHeader))
+	}
+}
+
+func TestCreateReverseProxy_StreamErrorHandlerSuppressesExpectedDisconnects(t *testing.T) {
+	proxy, err := createReverseProxy("http://chat-service:8004", http.DefaultTransport)
+	if err != nil {
+		t.Fatalf("createReverseProxy returned error: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/chat.v1.ChatService/MessageStream", nil)
+	req.Header.Set(streamSessionHeader, "stream-123")
+	rr := httptest.NewRecorder()
+	tracked := newStreamTrackingResponseWriter(rr)
+
+	proxy.ErrorHandler(tracked, req, context.Canceled)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected expected disconnect to avoid 502, got %d", rr.Code)
+	}
+	if body := rr.Body.String(); body != "" {
+		t.Fatalf("expected empty body for expected disconnect, got %q", body)
+	}
+	if !errors.Is(tracked.ProxyError(), context.Canceled) {
+		t.Fatalf("expected proxy error to be recorded")
+	}
+}
+
+func TestCreateReverseProxy_StreamErrorHandlerReturnsBadGatewayForUnexpectedErrors(t *testing.T) {
+	proxy, err := createReverseProxy("http://chat-service:8004", http.DefaultTransport)
+	if err != nil {
+		t.Fatalf("createReverseProxy returned error: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/chat.v1.ChatService/MessageStream", nil)
+	req.Header.Set(streamSessionHeader, "stream-123")
+	rr := httptest.NewRecorder()
+	tracked := newStreamTrackingResponseWriter(rr)
+
+	proxy.ErrorHandler(tracked, req, errors.New("upstream exploded"))
+
+	if rr.Code != http.StatusBadGateway {
+		t.Fatalf("expected 502 for unexpected stream error, got %d", rr.Code)
+	}
+	if body := rr.Body.String(); body == "" {
+		t.Fatalf("expected body for unexpected stream error")
 	}
 }
 
