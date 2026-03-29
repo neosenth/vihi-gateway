@@ -71,14 +71,11 @@ func main() {
 	// We use the explicitly configured UserServiceURL to avoid issues with service discovery sorting
 	userServiceClient := client.NewUserServiceClient(cfg.UserServiceURL)
 
-	// Wait for configured dependent services to be ready.
-	// When no service URL is configured, boot is still allowed.
-	if len(cfg.ServiceURLs) > 0 {
-		if err := health.WaitForServices(cfg.ServiceURLs, cfg.ServiceWaitTimeout); err != nil {
-			log.Fatalf("Failed to wait for services: %v", err)
-		}
-	} else {
-		log.Println("No SERVICE_URL_* configured; skipping backend readiness wait")
+	// Start immediately and let /ready report backend reachability. This keeps
+	// gateway boot decoupled from backend rollout order and avoids crash loops
+	// while GitOps is still converging the rest of the stack.
+	if len(cfg.ServiceURLs) == 0 {
+		log.Println("No SERVICE_URL_* configured; /ready will stay not ready until backends are configured")
 	}
 
 	// Initialize Vanguard gateway with static service registry mapped to configured backends.

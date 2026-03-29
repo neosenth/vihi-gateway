@@ -28,7 +28,6 @@ type Config struct {
 	RedisKeyPrefix        string
 	RateLimitPerMin       int
 	RateLimitPerHour      int
-	ServiceWaitTimeout    time.Duration
 	EnableDebugLogging    bool
 	EnableRequestTiming   bool
 	// CORS Configuration
@@ -93,7 +92,6 @@ func Load() (*Config, error) {
 		RedisKeyPrefix:        getEnv("REDIS_KEY_PREFIX", "gateway"),
 		RateLimitPerMin:       getEnvInt("RATE_LIMIT_PER_MIN", 60),
 		RateLimitPerHour:      getEnvInt("RATE_LIMIT_PER_HOUR", 1000),
-		ServiceWaitTimeout:    getEnvDuration("SERVICE_WAIT_TIMEOUT", 10*time.Minute),
 		EnableDebugLogging:    getEnvBool("ENABLE_DEBUG_LOGGING", false),
 		EnableRequestTiming:   getEnvBool("ENABLE_REQUEST_TIMING", true),
 		ServiceURLByKey:       serviceURLByKey,
