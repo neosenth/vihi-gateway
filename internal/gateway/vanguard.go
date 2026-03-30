@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"vihi-gateway/internal/streaming"
+
 	"connectrpc.com/grpcreflect"
 	"golang.org/x/net/http2"
 )
@@ -90,9 +92,9 @@ func classifyStreamClose(streamErr, ctxErr error, statusCode int) string {
 
 type streamTrackingResponseWriter struct {
 	http.ResponseWriter
-	statusCode int
+	statusCode  int
 	wroteHeader bool
-	proxyErr   error
+	proxyErr    error
 }
 
 func newStreamTrackingResponseWriter(w http.ResponseWriter) *streamTrackingResponseWriter {
@@ -295,7 +297,7 @@ func createReverseProxy(backendURL string, transport http.RoundTripper) (*httput
 			if req.Header.Get("X-Forwarded-Host") == "" {
 				req.Header.Set("X-Forwarded-Host", req.Host)
 			}
-			if isChatMessageStreamPath(req.URL.Path) && strings.TrimSpace(req.Header.Get(streamSessionHeader)) == "" {
+			if streaming.IsRealtimeStreamPath(req.URL.Path) && strings.TrimSpace(req.Header.Get(streamSessionHeader)) == "" {
 				req.Header.Set(streamSessionHeader, newStreamSessionID())
 			}
 
@@ -318,7 +320,7 @@ func createReverseProxy(backendURL string, transport http.RoundTripper) (*httput
 				tracker.SetProxyError(err)
 			}
 
-			if isChatMessageStreamPath(r.URL.Path) {
+			if streaming.IsRealtimeStreamPath(r.URL.Path) {
 				streamID := strings.TrimSpace(r.Header.Get(streamSessionHeader))
 				reason := classifyStreamClose(err, r.Context().Err(), http.StatusBadGateway)
 				if isExpectedStreamDisconnect(err) || errors.Is(r.Context().Err(), context.Canceled) {
@@ -344,10 +346,6 @@ func createReverseProxy(backendURL string, transport http.RoundTripper) (*httput
 	}
 
 	return proxy, nil
-}
-
-func isChatMessageStreamPath(path string) bool {
-	return strings.TrimSpace(path) == "/chat.v1.ChatService/MessageStream"
 }
 
 func ensureStreamSessionID(r *http.Request) string {
@@ -409,7 +407,7 @@ func (g *Gateway) Handler() http.Handler {
 			return
 		}
 
-		if isChatMessageStreamPath(path) {
+		if streaming.IsRealtimeStreamPath(path) {
 			streamID := ensureStreamSessionID(r)
 			userID, _ := r.Context().Value("user_id").(string)
 			start := time.Now()

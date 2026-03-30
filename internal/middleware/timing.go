@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"vihi-gateway/internal/streaming"
 )
 
 const streamSessionHeader = "X-Stream-Session-ID"
@@ -74,7 +76,7 @@ func (m *TimingMiddleware) Timing(next http.Handler) http.Handler {
 			return
 		}
 
-		if isChatMessageStreamPath(r.URL.Path) {
+		if streaming.IsRealtimeStreamPath(r.URL.Path) {
 			ensureStreamSessionID(r)
 		}
 
@@ -143,10 +145,6 @@ func streamSessionIDFromRequest(r *http.Request) string {
 		return ""
 	}
 	return strings.TrimSpace(r.Header.Get(streamSessionHeader))
-}
-
-func isChatMessageStreamPath(path string) bool {
-	return strings.TrimSpace(path) == "/chat.v1.ChatService/MessageStream"
 }
 
 func ensureStreamSessionID(r *http.Request) string {
