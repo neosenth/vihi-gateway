@@ -3,9 +3,9 @@ package streaming
 import "strings"
 
 var realtimeStreamPaths = map[string]struct{}{
-	"/chat.v1.ChatService/MessageStream":                       {},
-	"/user.v1.UserService/PresenceStream":                      {},
-	"/notification.v1.NotificationService/StreamNotifications": {},
+	"/chat.v1.ChatService/MessageStream":                      {},
+	"/user.v1.UserService/PresenceStream":                     {},
+	"/notification.v1.NotificationService/NotificationStream": {},
 }
 
 // IsRealtimeStreamPath reports whether the request path is one of the long-lived bidi stream RPCs.

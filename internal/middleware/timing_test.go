@@ -13,7 +13,7 @@ func TestTimingMiddleware_AssignsStreamSessionIDForRealtimeStreams(t *testing.T)
 	}{
 		{name: "chat", path: "/chat.v1.ChatService/MessageStream"},
 		{name: "presence", path: "/user.v1.UserService/PresenceStream"},
-		{name: "notifications", path: "/notification.v1.NotificationService/StreamNotifications"},
+		{name: "notifications", path: "/notification.v1.NotificationService/NotificationStream"},
 	}
 
 	for _, tt := range tests {

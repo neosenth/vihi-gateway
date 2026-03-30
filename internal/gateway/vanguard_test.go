@@ -284,7 +284,7 @@ func TestHandler_RealtimeStreamsAssignAndForwardStreamSessionID(t *testing.T) {
 		},
 		{
 			name:        "notifications",
-			path:        "/notification.v1.NotificationService/StreamNotifications",
+			path:        "/notification.v1.NotificationService/NotificationStream",
 			serviceName: "notification.v1.NotificationService",
 		},
 	}
@@ -338,7 +338,7 @@ func TestCreateReverseProxy_StreamErrorHandlerSuppressesExpectedDisconnects(t *t
 	}{
 		{name: "chat", path: "/chat.v1.ChatService/MessageStream"},
 		{name: "presence", path: "/user.v1.UserService/PresenceStream"},
-		{name: "notifications", path: "/notification.v1.NotificationService/StreamNotifications"},
+		{name: "notifications", path: "/notification.v1.NotificationService/NotificationStream"},
 	}
 
 	for _, tt := range tests {
