@@ -26,6 +26,10 @@ type serviceDef struct {
 
 var serviceNameConstRe = regexp.MustCompile(`(?m)^\s*([A-Za-z0-9_]*ServiceName)\s*=\s*"([^"]+)"`)
 
+var gatewayExcludedServices = map[string]bool{
+	"localization.v1.LocalizationService": true,
+}
+
 func main() {
 	moduleDir, err := os.Getwd()
 	if err != nil {
@@ -107,6 +111,9 @@ func discoverServices(pkgs []goListPkg) ([]serviceDef, error) {
 				continue
 			}
 			if isInternalServiceName(serviceName) {
+				continue
+			}
+			if gatewayExcludedServices[serviceName] {
 				continue
 			}
 			seenService[serviceName] = true
