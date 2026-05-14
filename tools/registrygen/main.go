@@ -110,7 +110,7 @@ func discoverServices(pkgs []goListPkg) ([]serviceDef, error) {
 			if seenService[serviceName] {
 				continue
 			}
-			if isInternalServiceName(serviceName) {
+			if isGatewayExcludedServiceName(serviceName) {
 				continue
 			}
 			if gatewayExcludedServices[serviceName] {
@@ -165,12 +165,13 @@ func scanServiceNames(dir string) ([]string, error) {
 	return services, nil
 }
 
-func isInternalServiceName(fullName string) bool {
+func isGatewayExcludedServiceName(fullName string) bool {
 	parts := strings.Split(fullName, ".")
 	if len(parts) == 0 {
 		return false
 	}
-	return strings.HasPrefix(parts[len(parts)-1], "Internal")
+	serviceName := parts[len(parts)-1]
+	return strings.HasPrefix(serviceName, "Internal") || strings.HasPrefix(serviceName, "Admin")
 }
 
 func envKeyFromServiceName(fullName string) string {

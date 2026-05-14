@@ -11,6 +11,7 @@ import (
 	_ "git.xsenth.com/neosenth/vihi-gen-go/notification/v1/notificationv1connect"
 	_ "git.xsenth.com/neosenth/vihi-gen-go/search/v1/searchv1connect"
 	_ "git.xsenth.com/neosenth/vihi-gen-go/user/v1/userv1connect"
+	_ "git.xsenth.com/neosenth/vihi-gen-go/verification/v1/verificationv1connect"
 	_ "git.xsenth.com/neosenth/vihi-gen-go/video/v1/videov1connect"
 )
 
@@ -28,6 +29,7 @@ func StaticServiceRoutes() []ServiceRoute {
 		{ServiceName: "notification.v1.NotificationService", EnvKey: "NOTIFICATION"},
 		{ServiceName: "search.v1.SearchService", EnvKey: "SEARCH"},
 		{ServiceName: "user.v1.UserService", EnvKey: "USER"},
+		{ServiceName: "verification.v1.VerificationService", EnvKey: "VERIFICATION"},
 		{ServiceName: "video.v1.VideoService", EnvKey: "VIDEO"},
 	}
 }
