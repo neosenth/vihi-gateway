@@ -37,11 +37,13 @@ func NewUserServiceClient(baseURL string) *UserServiceClient {
 
 // ValidateTokenResult contains the result of token validation
 type ValidateTokenResult struct {
-	Valid     bool
-	UserID    string
-	Username  string
-	Role      string
-	ExpiresAt int64
+	Valid               bool
+	UserID              string
+	Username            string
+	Role                string
+	ExpiresAt           int64
+	DeletionPending     bool
+	DeletionScheduledAt int64
 }
 
 func (c *UserServiceClient) ValidateToken(ctx context.Context, token string) (*ValidateTokenResult, error) {
@@ -84,11 +86,13 @@ func (c *UserServiceClient) ValidateToken(ctx context.Context, token string) (*V
 	// Parse Connect RPC response
 	// Note: Connect/protobuf encodes int64 as string in JSON
 	var connectResp struct {
-		Valid     bool   `json:"valid"`
-		UserId    string `json:"userId"`
-		Username  string `json:"username"`
-		Role      string `json:"role"`
-		ExpiresAt string `json:"expiresAt"`
+		Valid               bool   `json:"valid"`
+		UserId              string `json:"userId"`
+		Username            string `json:"username"`
+		Role                string `json:"role"`
+		ExpiresAt           string `json:"expiresAt"`
+		DeletionPending     bool   `json:"deletionPending"`
+		DeletionScheduledAt string `json:"deletionScheduledAt"`
 	}
 
 	if err := json.Unmarshal(body, &connectResp); err != nil {
@@ -100,6 +104,10 @@ func (c *UserServiceClient) ValidateToken(ctx context.Context, token string) (*V
 	if connectResp.ExpiresAt != "" {
 		expiresAt, _ = strconv.ParseInt(connectResp.ExpiresAt, 10, 64)
 	}
+	var deletionScheduledAt int64
+	if connectResp.DeletionScheduledAt != "" {
+		deletionScheduledAt, _ = strconv.ParseInt(connectResp.DeletionScheduledAt, 10, 64)
+	}
 
 	// Default to "user" role if not set (backwards compatibility)
 	role := connectResp.Role
@@ -108,10 +116,12 @@ func (c *UserServiceClient) ValidateToken(ctx context.Context, token string) (*V
 	}
 
 	return &ValidateTokenResult{
-		Valid:     connectResp.Valid,
-		UserID:    connectResp.UserId,
-		Username:  connectResp.Username,
-		Role:      role,
-		ExpiresAt: expiresAt,
+		Valid:               connectResp.Valid,
+		UserID:              connectResp.UserId,
+		Username:            connectResp.Username,
+		Role:                role,
+		ExpiresAt:           expiresAt,
+		DeletionPending:     connectResp.DeletionPending,
+		DeletionScheduledAt: deletionScheduledAt,
 	}, nil
 }

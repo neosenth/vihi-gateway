@@ -72,6 +72,35 @@ func TestAuthenticate_MachineEndpoint_WithInvalidServiceToken(t *testing.T) {
 	}
 }
 
+func TestIsDeletionPendingAllowedPath(t *testing.T) {
+	allowed := []string{
+		"/user.v1.UserService/GetMe",
+		"/user.v1.UserService/CancelAccountDeletion",
+		"/user.v1.UserService/Logout",
+	}
+	for _, path := range allowed {
+		t.Run(path, func(t *testing.T) {
+			if !isDeletionPendingAllowedPath(path) {
+				t.Fatalf("expected %s to be allowed", path)
+			}
+		})
+	}
+
+	blocked := []string{
+		"/feed.v1.FeedService/GetFeed",
+		"/user.v1.UserService/RefreshToken",
+		"/user.v1.UserService/UpdateUser",
+		"/chat.v1.ChatService/SendMessage",
+	}
+	for _, path := range blocked {
+		t.Run(path, func(t *testing.T) {
+			if isDeletionPendingAllowedPath(path) {
+				t.Fatalf("expected %s to be blocked", path)
+			}
+		})
+	}
+}
+
 func signServiceToken(t *testing.T, secret, issuer, audience, subject, serviceName string) string {
 	t.Helper()
 

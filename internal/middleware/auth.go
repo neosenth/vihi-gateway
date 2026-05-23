@@ -94,6 +94,11 @@ func (m *AuthMiddleware) Authenticate(next http.Handler) http.Handler {
 			http.Error(w, "invalid or expired token", http.StatusUnauthorized)
 			return
 		}
+		if result.DeletionPending && !isDeletionPendingAllowedPath(path) {
+			log.Printf("Auth: blocked deletion-pending user %s on %s", result.UserID, path)
+			http.Error(w, "account deletion pending", http.StatusForbidden)
+			return
+		}
 		log.Printf("Auth: Token valid for user %s (%s)", result.UserID, result.Username)
 
 		// Add user info to context (for gateway's internal use)
@@ -112,6 +117,17 @@ func (m *AuthMiddleware) Authenticate(next http.Handler) http.Handler {
 
 		next.ServeHTTP(w, r)
 	})
+}
+
+func isDeletionPendingAllowedPath(path string) bool {
+	switch path {
+	case "/user.v1.UserService/GetMe",
+		"/user.v1.UserService/CancelAccountDeletion",
+		"/user.v1.UserService/Logout":
+		return true
+	default:
+		return false
+	}
 }
 
 type serviceTokenClaims struct {
