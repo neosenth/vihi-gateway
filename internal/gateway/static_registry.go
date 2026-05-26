@@ -10,7 +10,7 @@ type ServiceRoute struct {
 }
 
 // StaticServiceRoutes is generated from vihi-gen-go connect packages.
-//go:generate go run ./tools/registrygen
+//go:generate sh -c "cd ../.. && go run ./tools/registrygen"
 
 // RequiredServiceEnvKeys returns sorted env suffixes used by static routing.
 func RequiredServiceEnvKeys() []string {
