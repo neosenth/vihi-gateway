@@ -10,7 +10,7 @@ import (
 	"vihi-gateway/internal/config"
 )
 
-func TestAuthenticate_MachineEndpoint_WithValidServiceToken(t *testing.T) {
+func TestAuthenticate_MachineEndpoint_WithValidMachineJWT(t *testing.T) {
 	cfg := &config.Config{
 		ServiceJWTSecret:   "test-secret",
 		ServiceJWTIssuer:   "issuer-a",
@@ -22,9 +22,9 @@ func TestAuthenticate_MachineEndpoint_WithValidServiceToken(t *testing.T) {
 	}
 	m := NewAuthMiddleware(nil, cfg)
 
-	token := signServiceToken(t, "test-secret", "issuer-a", "aud-a", "lambda-video", "video-orchestrator")
+	machineJWT := signMachineJWT(t, "test-secret", "issuer-a", "aud-a", "lambda-video", "video-orchestrator")
 	req := httptest.NewRequest(http.MethodPost, "/video.v1.InternalVideoService/UpdateVideoStatus", nil)
-	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Authorization", "Bearer "+machineJWT)
 
 	rr := httptest.NewRecorder()
 	called := false
@@ -45,7 +45,7 @@ func TestAuthenticate_MachineEndpoint_WithValidServiceToken(t *testing.T) {
 	}
 }
 
-func TestAuthenticate_MachineEndpoint_WithInvalidServiceToken(t *testing.T) {
+func TestAuthenticate_MachineEndpoint_WithInvalidMachineJWT(t *testing.T) {
 	cfg := &config.Config{
 		ServiceJWTSecret:   "test-secret",
 		ServiceJWTIssuer:   "issuer-a",
@@ -57,9 +57,9 @@ func TestAuthenticate_MachineEndpoint_WithInvalidServiceToken(t *testing.T) {
 	}
 	m := NewAuthMiddleware(nil, cfg)
 
-	token := signServiceToken(t, "wrong-secret", "issuer-a", "aud-a", "lambda-video", "video-orchestrator")
+	machineJWT := signMachineJWT(t, "wrong-secret", "issuer-a", "aud-a", "lambda-video", "video-orchestrator")
 	req := httptest.NewRequest(http.MethodPost, "/video.v1.InternalVideoService/UpdateVideoStatus", nil)
-	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Authorization", "Bearer "+machineJWT)
 
 	rr := httptest.NewRecorder()
 	handler := m.Authenticate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -101,7 +101,7 @@ func TestIsDeletionPendingAllowedPath(t *testing.T) {
 	}
 }
 
-func signServiceToken(t *testing.T, secret, issuer, audience, subject, serviceName string) string {
+func signMachineJWT(t *testing.T, secret, issuer, audience, subject, serviceName string) string {
 	t.Helper()
 
 	claims := jwt.MapClaims{

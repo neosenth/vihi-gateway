@@ -51,11 +51,11 @@ func (m *AuthMiddleware) Authenticate(next http.Handler) http.Handler {
 			return
 		}
 
-		// Machine endpoints are authenticated by service JWT, not end-user token validation.
+		// Machine endpoints are authenticated by machine JWT, not end-user token validation.
 		if m.cfg.IsMachineEndpoint(path) {
 			subject, serviceName, err := m.validateServiceJWT(r)
 			if err != nil {
-				http.Error(w, "invalid service token", http.StatusUnauthorized)
+				http.Error(w, "invalid machine JWT", http.StatusUnauthorized)
 				return
 			}
 
@@ -130,7 +130,7 @@ func isDeletionPendingAllowedPath(path string) bool {
 	}
 }
 
-type serviceTokenClaims struct {
+type machineJWTClaims struct {
 	ServiceName string `json:"service_name,omitempty"`
 	jwt.RegisteredClaims
 }
@@ -157,7 +157,7 @@ func (m *AuthMiddleware) validateServiceJWT(r *http.Request) (subject string, se
 		jwt.WithLeeway(30*time.Second),
 	)
 
-	claims := &serviceTokenClaims{}
+	claims := &machineJWTClaims{}
 	token, parseErr := parser.ParseWithClaims(parts[1], claims, func(token *jwt.Token) (interface{}, error) {
 		return []byte(m.cfg.ServiceJWTSecret), nil
 	})
@@ -167,7 +167,7 @@ func (m *AuthMiddleware) validateServiceJWT(r *http.Request) (subject string, se
 
 	subject = strings.TrimSpace(claims.Subject)
 	if subject == "" {
-		return "", "", errors.New("service token subject is required")
+		return "", "", errors.New("machine JWT subject is required")
 	}
 
 	serviceName = strings.TrimSpace(claims.ServiceName)
