@@ -180,6 +180,7 @@ func (m *AuthMiddleware) validateServiceJWT(r *http.Request) (subject string, se
 
 func clearTrustedHeaders(r *http.Request) {
 	for _, h := range []string{
+		HeaderClientIP,
 		HeaderUserID,
 		HeaderUserUsername,
 		HeaderUserRole,
@@ -188,4 +189,5 @@ func clearTrustedHeaders(r *http.Request) {
 	} {
 		r.Header.Del(h)
 	}
+	StripGeoHeaders(r.Header)
 }

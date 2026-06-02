@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"vihi-gateway/internal/middleware"
 	"vihi-gateway/internal/streaming"
 
 	"connectrpc.com/grpcreflect"
@@ -341,6 +342,7 @@ func createReverseProxy(backendURL string, transport http.RoundTripper) (*httput
 			// Remove any internal headers that shouldn't be exposed to clients
 			// (these are set by downstream services for internal use)
 			resp.Header.Del("X-Service-Name")
+			middleware.StripGeoHeaders(resp.Header)
 			return nil
 		},
 	}

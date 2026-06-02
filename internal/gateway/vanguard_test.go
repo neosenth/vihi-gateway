@@ -389,6 +389,35 @@ func TestCreateReverseProxy_StreamErrorHandlerReturnsBadGatewayForUnexpectedErro
 	}
 }
 
+func TestCreateReverseProxy_RemovesInternalGeoResponseHeaders(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Service-Name", "backend")
+		w.Header().Set("X-Geo-City", "Mountain View")
+		w.Header().Set("X-Geo-Source", "ip_coarse")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer backend.Close()
+
+	proxy, err := createReverseProxy(backend.URL, http.DefaultTransport)
+	if err != nil {
+		t.Fatalf("createReverseProxy returned error: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/user.v1.UserService/GetMe", nil)
+	rr := httptest.NewRecorder()
+	proxy.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rr.Code)
+	}
+	for _, header := range []string{"X-Service-Name", "X-Geo-City", "X-Geo-Source"} {
+		if got := rr.Header().Get(header); got != "" {
+			t.Fatalf("expected %s response header to be stripped, got %q", header, got)
+		}
+	}
+}
+
 func TestHandler_BackendNotConfigured(t *testing.T) {
 	// serviceToURL points to a URL that has no proxy in proxies (simulates misconfiguration)
 	g := &Gateway{

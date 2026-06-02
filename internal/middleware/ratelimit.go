@@ -37,6 +37,11 @@ func NewRateLimitMiddleware(redisClient *redis.Client, keyPrefix string, perMin,
 
 func (m *RateLimitMiddleware) RateLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Extract and set real client IP for downstream services before any
+		// rate-limit exemption, so exempt streams cannot forward spoofed headers.
+		clientIP := m.extractClientIP(r)
+		r.Header.Set(HeaderClientIP, clientIP)
+
 		// Bypass rate limiting for configured long-lived streaming endpoints
 		if m.exemptPaths != nil {
 			path := strings.TrimSuffix(r.URL.Path, "/")
@@ -47,10 +52,6 @@ func (m *RateLimitMiddleware) RateLimit(next http.Handler) http.Handler {
 		}
 
 		ctx := r.Context()
-
-		// Extract and set real client IP for downstream services
-		clientIP := m.extractClientIP(r)
-		r.Header.Set(HeaderClientIP, clientIP)
 
 		// Get identifier (user ID or IP)
 		identifier := m.getIdentifier(r, clientIP)

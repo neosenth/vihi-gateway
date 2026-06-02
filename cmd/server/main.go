@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"vihi-gateway/internal/client"
 	"vihi-gateway/internal/config"
 	"vihi-gateway/internal/gateway"
+	"vihi-gateway/internal/geoip"
 	"vihi-gateway/internal/health"
 	"vihi-gateway/internal/middleware"
 )
@@ -78,6 +80,14 @@ func main() {
 		log.Println("No SERVICE_URL_* configured; /ready will stay not ready until backends are configured")
 	}
 
+	geoIPResolver, err := openGeoIPResolver(cfg.GeoIP)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if geoIPResolver != nil {
+		defer geoIPResolver.Close()
+	}
+
 	// Initialize Vanguard gateway with static service registry mapped to configured backends.
 	log.Printf("Initializing Vanguard gateway with static service registry against %d backend(s)...", len(cfg.ServiceURLs))
 	if len(cfg.ServiceURLs) > 0 {
@@ -93,6 +103,7 @@ func main() {
 	// Note: Auth middleware validates tokens by calling user-service, not locally
 	authMiddleware := middleware.NewAuthMiddleware(userServiceClient, cfg)
 	rateLimitMiddleware := middleware.NewRateLimitMiddleware(redisClient, cfg.RedisKeyPrefix, cfg.RateLimitPerMin, cfg.RateLimitPerHour, cfg.TrustProxy, cfg.RateLimitExemptPaths)
+	geoIPMiddleware := middleware.NewGeoIPMiddleware(geoIPResolver, cfg.GeoIP.Enabled)
 	timingMiddleware := middleware.NewTimingMiddleware(cfg.EnableRequestTiming)
 
 	// Setup HTTP mux
@@ -119,11 +130,13 @@ func main() {
 	// Setup Vanguard handler for all other routes
 	mux.Handle("/", vanguardGateway.Handler())
 
-	// Apply middlewares (timing -> auth -> rate limit -> vanguard)
+	// Apply middlewares (timing -> auth -> rate limit -> geoip -> vanguard)
 	// Timing middleware is outermost to capture full request duration including auth/rate limiting
 	handler := timingMiddleware.Timing(
 		authMiddleware.Authenticate(
-			rateLimitMiddleware.RateLimit(mux),
+			rateLimitMiddleware.RateLimit(
+				geoIPMiddleware.Enrich(mux),
+			),
 		),
 	)
 
@@ -179,4 +192,26 @@ func main() {
 	}
 
 	log.Println("Gateway exited")
+}
+
+func openGeoIPResolver(cfg config.GeoIPConfig) (*geoip.Resolver, error) {
+	if !cfg.Enabled {
+		log.Println("GeoIP header enrichment disabled")
+		return nil, nil
+	}
+	resolver, err := geoip.NewResolver(cfg.DBPath, geoip.CacheConfig{
+		Enabled:     cfg.CacheEnabled,
+		MaxEntries:  cfg.CacheMaxEntries,
+		TTL:         cfg.CacheTTL,
+		NegativeTTL: cfg.NegativeCacheTTL,
+	})
+	if err != nil {
+		if cfg.StrictStartup {
+			return nil, fmt.Errorf("GeoIP database unavailable and GEOIP_STRICT_STARTUP=true: %w", err)
+		}
+		log.Printf("WARNING: GeoIP database unavailable, continuing without geo headers: %v", err)
+		return nil, nil
+	}
+	log.Printf("GeoIP header enrichment enabled using %s", cfg.DBPath)
+	return resolver, nil
 }

@@ -35,12 +35,23 @@ type Config struct {
 	CORSAllowCredentials bool
 	// Trusted proxy configuration for client IP extraction
 	TrustProxy bool
+	GeoIP      GeoIPConfig
 	// Service-to-service JWT auth for machine callbacks (e.g., Lambda -> gateway).
 	ServiceJWTSecret     string
 	ServiceJWTIssuer     string
 	ServiceJWTAudience   string
 	MachineEndpoints     map[string]bool
 	RateLimitExemptPaths map[string]bool
+}
+
+type GeoIPConfig struct {
+	Enabled          bool
+	StrictStartup    bool
+	DBPath           string
+	CacheEnabled     bool
+	CacheMaxEntries  int
+	CacheTTL         time.Duration
+	NegativeCacheTTL time.Duration
 }
 
 func Load() (*Config, error) {
@@ -100,6 +111,15 @@ func Load() (*Config, error) {
 		CORSAllowCredentials: getEnvBool("CORS_ALLOW_CREDENTIALS", true),
 		// Trust proxy (set to true when behind load balancer/reverse proxy)
 		TrustProxy: getEnvBool("TRUST_PROXY", true),
+		GeoIP: GeoIPConfig{
+			Enabled:          getEnvBool("GEOIP_ENABLED", true),
+			StrictStartup:    getEnvBool("GEOIP_STRICT_STARTUP", true),
+			DBPath:           getEnv("GEOIP_DB_PATH", "/var/lib/geoip/dbip-city-lite.mmdb"),
+			CacheEnabled:     getEnvBool("GEOIP_CACHE_ENABLED", true),
+			CacheMaxEntries:  getEnvInt("GEOIP_CACHE_MAX_ENTRIES", 50000),
+			CacheTTL:         getEnvDuration("GEOIP_CACHE_TTL", 24*time.Hour),
+			NegativeCacheTTL: getEnvDuration("GEOIP_NEGATIVE_CACHE_TTL", 5*time.Minute),
+		},
 		// Service JWT auth for machine callbacks
 		ServiceJWTSecret:   getEnv("SERVICE_JWT_SECRET", ""),
 		ServiceJWTIssuer:   getEnv("SERVICE_JWT_ISSUER", "vihi-video-orchestrator"),
