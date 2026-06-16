@@ -9,6 +9,7 @@ import (
 	_ "git.xsenth.com/neosenth/vihi-gen-go/gig/v1/gigv1connect"
 	_ "git.xsenth.com/neosenth/vihi-gen-go/interaction/v1/interactionv1connect"
 	_ "git.xsenth.com/neosenth/vihi-gen-go/notification/v1/notificationv1connect"
+	_ "git.xsenth.com/neosenth/vihi-gen-go/payment/v1/paymentv1connect"
 	_ "git.xsenth.com/neosenth/vihi-gen-go/search/v1/searchv1connect"
 	_ "git.xsenth.com/neosenth/vihi-gen-go/user/v1/userv1connect"
 	_ "git.xsenth.com/neosenth/vihi-gen-go/verification/v1/verificationv1connect"
@@ -27,6 +28,7 @@ func StaticServiceRoutes() []ServiceRoute {
 		{ServiceName: "gig.v1.GigService", EnvKey: "GIG"},
 		{ServiceName: "interaction.v1.InteractionService", EnvKey: "INTERACTION"},
 		{ServiceName: "notification.v1.NotificationService", EnvKey: "NOTIFICATION"},
+		{ServiceName: "payment.v1.PaymentService", EnvKey: "PAYMENT"},
 		{ServiceName: "search.v1.SearchService", EnvKey: "SEARCH"},
 		{ServiceName: "user.v1.UserService", EnvKey: "USER"},
 		{ServiceName: "verification.v1.VerificationService", EnvKey: "VERIFICATION"},
