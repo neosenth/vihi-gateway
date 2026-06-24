@@ -3,10 +3,10 @@ package gateway
 
 import (
 	_ "git.xsenth.com/neosenth/vihi-gen-go/ai/v1/aiv1connect"
+	_ "git.xsenth.com/neosenth/vihi-gen-go/booking/v1/bookingv1connect"
 	_ "git.xsenth.com/neosenth/vihi-gen-go/chat/v1/chatv1connect"
 	_ "git.xsenth.com/neosenth/vihi-gen-go/content/v1/contentv1connect"
 	_ "git.xsenth.com/neosenth/vihi-gen-go/feed/v1/feedv1connect"
-	_ "git.xsenth.com/neosenth/vihi-gen-go/gig/v1/gigv1connect"
 	_ "git.xsenth.com/neosenth/vihi-gen-go/interaction/v1/interactionv1connect"
 	_ "git.xsenth.com/neosenth/vihi-gen-go/notification/v1/notificationv1connect"
 	_ "git.xsenth.com/neosenth/vihi-gen-go/payment/v1/paymentv1connect"
@@ -21,11 +21,11 @@ import (
 func StaticServiceRoutes() []ServiceRoute {
 	return []ServiceRoute{
 		{ServiceName: "ai.v1.AIService", EnvKey: "AI"},
+		{ServiceName: "booking.v1.BookingService", EnvKey: "BOOKING"},
 		{ServiceName: "chat.v1.ChatService", EnvKey: "CHAT"},
 		{ServiceName: "content.v1.ContentService", EnvKey: "CONTENT"},
 		{ServiceName: "feed.v1.FeedService", EnvKey: "FEED"},
 		{ServiceName: "feed.v1.FeedMLService", EnvKey: "FEED_ML"},
-		{ServiceName: "gig.v1.GigService", EnvKey: "GIG"},
 		{ServiceName: "interaction.v1.InteractionService", EnvKey: "INTERACTION"},
 		{ServiceName: "notification.v1.NotificationService", EnvKey: "NOTIFICATION"},
 		{ServiceName: "payment.v1.PaymentService", EnvKey: "PAYMENT"},
