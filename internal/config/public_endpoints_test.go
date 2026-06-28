@@ -75,3 +75,15 @@ func TestAuthEndpointsStayPublic(t *testing.T) {
 		}
 	}
 }
+
+// TestHealthProbesAreRateLimitExempt guards against the crash-loop footgun:
+// /health and /ready must bypass the per-IP rate limiter, else the kubelet's
+// probes can hit a 429 under load and the liveness failure crash-loops the pod.
+func TestHealthProbesAreRateLimitExempt(t *testing.T) {
+	c := &Config{RateLimitExemptPaths: discoverRateLimitExemptPaths()}
+	for _, p := range []string{"/health", "/ready"} {
+		if !c.IsRateLimitExempt(p) {
+			t.Errorf("probe endpoint must be rate-limit exempt: %s", p)
+		}
+	}
+}

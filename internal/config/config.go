@@ -126,16 +126,7 @@ func Load() (*Config, error) {
 		ServiceJWTAudience: getEnv("SERVICE_JWT_AUDIENCE", "vihi-gateway"),
 	}
 
-	exemptSlice := getEnvSlice("RATE_LIMIT_EXEMPT_PATHS", []string{
-		"/notification.v1.NotificationService/NotificationStream",
-		"/chat.v1.ChatService/MessageStream",
-		"/user.v1.UserService/PresenceStream",
-	})
-	exemptMap := make(map[string]bool)
-	for _, p := range exemptSlice {
-		exemptMap[p] = true
-	}
-	cfg.RateLimitExemptPaths = exemptMap
+	cfg.RateLimitExemptPaths = discoverRateLimitExemptPaths()
 
 	// Build service URL list from keyed SERVICE_URL_* map.
 	cfg.ServiceURLs = serviceURLValuesSorted(cfg.ServiceURLByKey)
@@ -277,6 +268,28 @@ func getEnvSlice(key string, defaultValue []string) []string {
 		}
 	}
 	return result
+}
+
+// discoverRateLimitExemptPaths builds the set of paths that bypass the per-IP
+// rate limiter: configured long-lived streaming endpoints, plus the
+// liveness/readiness probes which must NEVER be rate-limited. The kubelet polls
+// /health and /ready from the node IP; under request/probe load that single IP
+// can exceed the per-IP limit, the probe gets a 429, and the liveness failure
+// crash-loops the gateway (and blocks rollouts). The probes are force-added even
+// if RATE_LIMIT_EXEMPT_PATHS is overridden.
+func discoverRateLimitExemptPaths() map[string]bool {
+	exemptSlice := getEnvSlice("RATE_LIMIT_EXEMPT_PATHS", []string{
+		"/notification.v1.NotificationService/NotificationStream",
+		"/chat.v1.ChatService/MessageStream",
+		"/user.v1.UserService/PresenceStream",
+	})
+	exemptMap := make(map[string]bool)
+	for _, p := range exemptSlice {
+		exemptMap[p] = true
+	}
+	exemptMap["/health"] = true
+	exemptMap["/ready"] = true
+	return exemptMap
 }
 
 // defaultPublicEndpoints are the default endpoints that don't require authentication
