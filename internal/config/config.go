@@ -353,6 +353,10 @@ var defaultPublicEndpoints = []string{
 	// a nil user; the media token carries no identity.
 	"/feed.v1.FeedService/GetWatchProsFeed",
 	"/user.v1.UserService/IssueGuestMediaToken",
+	// Guest funnel analytics: anonymous, device-keyed telemetry. Identity is
+	// stripped here (the event never carries a user); the device->account stitch
+	// uses the AUTHED LinkGuestDevice, which deliberately stays non-public.
+	"/interaction.v1.InteractionService/TrackFunnelEvent",
 }
 
 // defaultMachineEndpoints are paths that can be reached with service JWTs.

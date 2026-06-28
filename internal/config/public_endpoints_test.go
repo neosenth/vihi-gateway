@@ -23,10 +23,21 @@ func TestGuestBrowseEndpointsArePublic(t *testing.T) {
 		// Guest Takes preview + its anonymous media token.
 		"/feed.v1.FeedService/GetWatchProsFeed",
 		"/user.v1.UserService/IssueGuestMediaToken",
+		// Guest funnel telemetry (anonymous, device-keyed).
+		"/interaction.v1.InteractionService/TrackFunnelEvent",
 	} {
 		if !c.IsPublicEndpoint(p) {
 			t.Errorf("guest browse endpoint should be public: %s", p)
 		}
+	}
+}
+
+// TestLinkGuestDeviceStaysPrivate guards the device->account stitch: it must
+// require auth so the gateway forwards the user identity that the stitch needs.
+func TestLinkGuestDeviceStaysPrivate(t *testing.T) {
+	c := defaultConfig()
+	if c.IsPublicEndpoint("/interaction.v1.InteractionService/LinkGuestDevice") {
+		t.Error("LinkGuestDevice must NOT be public — it needs the authed user identity")
 	}
 }
 
