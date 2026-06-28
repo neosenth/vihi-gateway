@@ -20,6 +20,9 @@ func TestGuestBrowseEndpointsArePublic(t *testing.T) {
 		"/booking.v1.BookingService/ListTopPros",
 		"/user.v1.UserService/CheckServiceability",
 		"/user.v1.UserService/ListServedAreas",
+		// Guest Takes preview + its anonymous media token.
+		"/feed.v1.FeedService/GetWatchProsFeed",
+		"/user.v1.UserService/IssueGuestMediaToken",
 	} {
 		if !c.IsPublicEndpoint(p) {
 			t.Errorf("guest browse endpoint should be public: %s", p)

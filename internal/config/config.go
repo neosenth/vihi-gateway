@@ -348,6 +348,11 @@ var defaultPublicEndpoints = []string{
 	"/booking.v1.BookingService/ListTopPros",
 	"/user.v1.UserService/CheckServiceability",
 	"/user.v1.UserService/ListServedAreas",
+	// Guest Takes preview: public shoppable-Takes feed + the anonymous CDN media
+	// token that lets a guest play that HLS. GetWatchProsFeed's handler tolerates
+	// a nil user; the media token carries no identity.
+	"/feed.v1.FeedService/GetWatchProsFeed",
+	"/user.v1.UserService/IssueGuestMediaToken",
 }
 
 // defaultMachineEndpoints are paths that can be reached with service JWTs.
