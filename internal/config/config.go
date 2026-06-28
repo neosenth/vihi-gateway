@@ -318,6 +318,23 @@ var defaultPublicEndpoints = []string{
 	"/interaction.v1.InteractionService/GetCommentReplies",
 	"/interaction.v1.InteractionService/GetContentShares",
 	"/interaction.v1.InteractionService/GetContentEngagementStats",
+
+	// Guest browse: catalog discovery + serviceability are unauthenticated so a
+	// user can browse the marketplace before signing in. Each handler tolerates
+	// an empty identity (the gateway strips identity headers on public paths).
+	// DELIBERATELY EXCLUDED — keep these authenticated/internal:
+	//   - /booking.v1.BookingService/GetProAvailability (slot grid = scraping surface)
+	//   - all /booking.v1.BookingService/{Get,Add,Remove,UpdateCartItemSlot,Clear}Cart*
+	//   - CreateBooking / UpsertAddress / InternalUserService/* (commit + identity-bound)
+	"/booking.v1.BookingService/ListServiceCategories",
+	"/booking.v1.BookingService/ListServicesInCategory",
+	"/booking.v1.BookingService/ListCatalogItems",
+	"/booking.v1.BookingService/ListProsForService",
+	"/booking.v1.BookingService/GetProStorefront",
+	"/booking.v1.BookingService/ListHomeBanners",
+	"/booking.v1.BookingService/ListTopPros",
+	"/user.v1.UserService/CheckServiceability",
+	"/user.v1.UserService/ListServedAreas",
 }
 
 // defaultMachineEndpoints are paths that can be reached with service JWTs.
