@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"testing"
 
-	paymentv1connect "git.xsenth.com/neosenth/vihi-gen-go/payment/v1/paymentv1connect"
+	paymentv1connect "github.com/neosenth/vihi-gen-go/payment/v1/paymentv1connect"
 )
 
 // TestStaticRoutes_PaymentServiceRegistered locks in that the celebrations-pivot

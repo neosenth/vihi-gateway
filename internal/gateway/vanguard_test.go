@@ -9,8 +9,8 @@ import (
 	"net/url"
 	"testing"
 
-	feedv1connect "git.xsenth.com/neosenth/vihi-gen-go/feed/v1/feedv1connect"
-	userv1connect "git.xsenth.com/neosenth/vihi-gen-go/user/v1/userv1connect"
+	feedv1connect "github.com/neosenth/vihi-gen-go/feed/v1/feedv1connect"
+	userv1connect "github.com/neosenth/vihi-gen-go/user/v1/userv1connect"
 )
 
 func TestExtractServiceName(t *testing.T) {

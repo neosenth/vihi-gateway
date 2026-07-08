@@ -1,0 +1,17 @@
+name: Build and Push
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+jobs:
+  build:
+    uses: neosenth/vihi-platform-ops/.github/workflows/docker-build-push.yml@main
+    permissions:
+      contents: read
+      packages: write
+    with:
+      image-name: vihi-gateway
+      pre-build-command: make verify-registry
+    secrets: inherit

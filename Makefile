@@ -1,7 +1,7 @@
 # Variables
 BINARY_NAME=gateway
 MAIN_PATH=cmd/server/main.go
-SDK_MODULE=git.xsenth.com/neosenth/vihi-gen-go
+SDK_MODULE=github.com/neosenth/vihi-gen-go
 
 .PHONY: all build run generate-registry verify-registry update-sdk update-and-run tidy clean help test dev tag tag-patch tag-minor tag-major
 

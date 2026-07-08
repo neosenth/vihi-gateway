@@ -62,7 +62,7 @@ func fatalf(format string, args ...any) {
 }
 
 func listConnectPackages(moduleDir string) ([]goListPkg, error) {
-	cmd := exec.Command("go", "list", "-json", "git.xsenth.com/neosenth/vihi-gen-go/...")
+	cmd := exec.Command("go", "list", "-json", "github.com/neosenth/vihi-gen-go/...")
 	cmd.Dir = moduleDir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

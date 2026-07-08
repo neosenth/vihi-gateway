@@ -2,18 +2,18 @@
 package gateway
 
 import (
-	_ "git.xsenth.com/neosenth/vihi-gen-go/ai/v1/aiv1connect"
-	_ "git.xsenth.com/neosenth/vihi-gen-go/booking/v1/bookingv1connect"
-	_ "git.xsenth.com/neosenth/vihi-gen-go/chat/v1/chatv1connect"
-	_ "git.xsenth.com/neosenth/vihi-gen-go/content/v1/contentv1connect"
-	_ "git.xsenth.com/neosenth/vihi-gen-go/feed/v1/feedv1connect"
-	_ "git.xsenth.com/neosenth/vihi-gen-go/interaction/v1/interactionv1connect"
-	_ "git.xsenth.com/neosenth/vihi-gen-go/notification/v1/notificationv1connect"
-	_ "git.xsenth.com/neosenth/vihi-gen-go/payment/v1/paymentv1connect"
-	_ "git.xsenth.com/neosenth/vihi-gen-go/search/v1/searchv1connect"
-	_ "git.xsenth.com/neosenth/vihi-gen-go/user/v1/userv1connect"
-	_ "git.xsenth.com/neosenth/vihi-gen-go/verification/v1/verificationv1connect"
-	_ "git.xsenth.com/neosenth/vihi-gen-go/video/v1/videov1connect"
+	_ "github.com/neosenth/vihi-gen-go/ai/v1/aiv1connect"
+	_ "github.com/neosenth/vihi-gen-go/booking/v1/bookingv1connect"
+	_ "github.com/neosenth/vihi-gen-go/chat/v1/chatv1connect"
+	_ "github.com/neosenth/vihi-gen-go/content/v1/contentv1connect"
+	_ "github.com/neosenth/vihi-gen-go/feed/v1/feedv1connect"
+	_ "github.com/neosenth/vihi-gen-go/interaction/v1/interactionv1connect"
+	_ "github.com/neosenth/vihi-gen-go/notification/v1/notificationv1connect"
+	_ "github.com/neosenth/vihi-gen-go/payment/v1/paymentv1connect"
+	_ "github.com/neosenth/vihi-gen-go/search/v1/searchv1connect"
+	_ "github.com/neosenth/vihi-gen-go/user/v1/userv1connect"
+	_ "github.com/neosenth/vihi-gen-go/verification/v1/verificationv1connect"
+	_ "github.com/neosenth/vihi-gen-go/video/v1/videov1connect"
 )
 
 // StaticServiceRoutes is the compile-time gateway routing catalog.
